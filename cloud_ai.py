@@ -108,8 +108,9 @@ def save_result(image_id,content,*,provider,model,prompt,input_size,input_sha256
  im.save(science.IMAGES/(image_id+'-cloud-'+variant+'.png'),pnginfo=png)
  result={**provenance,'variant':variant,'input_size':input_size,'output_size':list(im.size),'url':f'/api/images/{image_id}/cloud-ai/{variant}',
   'note':f'{provider} visualization. May invent or distort features. Original data preserved; never used by the source detector.'}
- m.setdefault('cloud_history',[]).append(result);m['cloud_ai']=result;science.save_metadata(m)
- return m
+ def publish(current):
+  current.setdefault('cloud_history',[]).append(result);current['cloud_ai']=result
+ return science.update_metadata(image_id,publish)
 
 async def enhance(image_id,quality='medium',instructions='',stretch='asinh'):
  key=get_key()

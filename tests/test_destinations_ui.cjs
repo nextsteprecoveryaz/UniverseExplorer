@@ -114,6 +114,23 @@ test('SDSS shelf shows only covered galaxies and switching restores the DSS2 col
   assert.equal(h.$('#destination-count').textContent,'100 of 100 · DSS2');
 });
 
+test('Rubin fields replace DSS2 shortcuts and never trigger unrelated object research',async()=>{
+  const h=harness();h.c.state.config.surveys=[{id:'rubin-2026',name:'Rubin 2026',explore_fields:[{name:'COSMOS',ra:150,dec:3,fov:2.8,type:'Published field'},{name:'Ocean of Stars',ra:224,dec:-39,fov:3.6,type:'Published field'}]}];
+  h.c.state.survey='rubin-2026';h.run('renderDestinationShortcuts()');
+  assert.equal((h.$('#destinations').innerHTML.match(/data-destination=/g)||[]).length,2);
+  assert.match(h.$('#destinations').innerHTML,/COSMOS/);assert.doesNotMatch(h.$('#destinations').innerHTML,/Orion Nebula/);
+  await h.run('visitDestinationShortcut(destinationCatalog()[0])');
+  assert.equal(h.c.state.survey,'rubin-2026');assert.equal(h.requests.length,0);
+  h.$('#destination-scope').value='all';h.run('renderDestinationShortcuts()');
+  assert.equal(h.run('destinationCatalog().length'),100);assert.match(h.$('#destination-status').textContent,/changes the survey/);
+});
+
+test('full-sky wavelength landmarks preserve the current survey and share object identities',()=>{
+  const h=harness();h.c.state.survey='2mass';
+  assert.equal(h.run('destinationCatalog()[0].survey'),'2mass');
+  assert.equal(h.run('destinationCatalog()[0].object_id'),catalog[0].object_id);
+});
+
 test('SDSS visit keeps its survey and replays exactly the same object audio as DSS2',async()=>{
   const h=harness(),d=sdssCatalog[0],original=catalog.find(o=>o.id===d.id);
   h.c.state.survey='sdss-color';const done=h.c.visitDestinationShortcut(d);

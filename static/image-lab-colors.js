@@ -28,7 +28,7 @@ class ImageLabColorController {
       <p class="small muted">Adjust red, yellow, green and blue. Yellow changes red and green together. Zero keeps the captured colors.</p>
       <div class="lab-color-sliders">${['red','yellow','green','blue'].map(name=>`<label><span class="lab-color-dot lab-color-${name}"></span><span>${name[0].toUpperCase()+name.slice(1)}</span><output data-lab-output="${name}">0%</output><input type="range" min="-1" max="1" step="0.01" value="0" data-lab-channel="${name}" aria-label="Image Lab ${name} color intensity"></label>`).join('')}</div>
       <div class="lab-color-actions"><button type="button" class="button" data-lab-action="unadjusted" aria-pressed="false">Show unadjusted</button><button type="button" class="button" data-lab-action="reset">Reset colors</button><button type="button" class="button" data-lab-action="download">Download adjusted PNG</button><button type="button" class="button primary" data-lab-action="copy">Save adjusted copy</button></div>
-      <p class="lab-color-help small muted">Save an adjusted copy to use these colors for enhancement. Original files and measurements stay unchanged.</p><p class="lab-color-status small muted" data-lab-color="status" role="status"></p>`;
+      <p class="lab-color-help small muted">Choose Current color adjustments under Image to process to enhance these colors at full resolution. Original files and measurements stay unchanged.</p><p class="lab-color-status small muted" data-lab-color="status" role="status"></p>`;
     this.host.querySelectorAll('[data-lab-channel]').forEach(input=>input.oninput=()=>this.change({...this.settings(),[input.dataset.labChannel]:Number(input.value)}));
     this.el('[data-lab-color="target"]').onchange=event=>this.select(event.target.value);
     this.el('[data-lab-action="unadjusted"]').onclick=()=>{this.unadjusted=!this.unadjusted;this.generation++;this.render();};
@@ -105,7 +105,7 @@ class ImageLabColorController {
     const node=this.target==='enhanced'?this.enhancedImage:this.originalImage;
     const preview=node.getAttribute('src');if(!preview)throw Error('Wait for the image to load.');
     return {generation:this.generation,image:structuredClone(this.image),target:this.target,variant:this.variant(),preview,
-      source:this.target==='original'&&!this.image.scientific?this.image.original_url||preview:preview,
+      source:this.target==='original'?(this.image.scientific?`/api/images/${this.image.id}/display-native?stretch=${preview.match(/[?&]stretch=(asinh|linear|log)(?:&|$)/)?.[1]||'asinh'}`:this.image.original_url||preview):preview,
       colors:{...this.settings()},unadjusted:this.unadjusted,signature:this.signature};
   }
   current(snapshot){
@@ -118,7 +118,7 @@ class ImageLabColorController {
     let image,fallback=false;
     try{image=await this.loadImage(snapshot.source);}catch(error){
       this.assertCurrent(snapshot);
-      if(snapshot.source===snapshot.preview)throw error;
+      if(snapshot.source===snapshot.preview||snapshot.image.scientific)throw error;
       image=await this.loadImage(snapshot.preview);fallback=true;
     }
     this.assertCurrent(snapshot);

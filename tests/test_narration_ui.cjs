@@ -17,6 +17,15 @@ test('saved object tour narration keeps its frozen script and original ElevenLab
   h.resolve(0,'/saved-object.mp3',true);await pending;assert.equal(h.audio.src,'/saved-object.mp3');
 });
 
+test('old catalog Notebook guides require review without automatically billing or speaking coordinates',async()=>{
+  const h=narrator('elevenlabs');
+  h.run("routePlayer.route.stops[0].guide={note_id:'old',narration:'Right ascension 12.345 degrees, classification code G.',edited:false}");
+  await h.run('startTourNarration()');
+  assert.equal(h.requests.length,0);
+  assert.match(h.$('#tour-narration-status').textContent,/Prepare this tour/);
+  assert.equal(h.run('tourNarration.error'),true);
+});
+
 test('Windows narration requests only the local WAV endpoint and uses the audio player',async()=>{
   const h=narrator();h.$('#tour-narration-provider').value='windows';
   const pending=h.run('startTourNarration()');

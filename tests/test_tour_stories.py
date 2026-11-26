@@ -133,7 +133,7 @@ def test_missing_key_and_invalid_inputs_do_not_make_paid_requests(isolated,monke
     monkeypatch.setattr(stories.cloud_ai,'get_key',lambda:None)
     with TestClient(isolated) as c:
         assert c.post('/api/navigation/stories',json={'stop':STOP}).status_code==409
-        for stop in ({**STOP,'ra':999},{**STOP,'survey':'webb-color'},{**STOP,'source':{'kind':'mast','id':'../key'}}):
+        for stop in ({**STOP,'ra':999},{**STOP,'survey':'not-a-survey'},{**STOP,'source':{'kind':'mast','id':'../key'}}):
             assert c.post('/api/navigation/stories',json={'stop':stop}).status_code==422
     assert not list(stories.ROOT.glob('*.attempt.json'))
 

@@ -274,6 +274,7 @@ async function runEnhancement(){
   if(provider==='topaz'&&!topazConnection.configured){await openTopazConnection();return;}
   const scale=Number($('#topaz-scale').value);
   if(provider==='topaz'&&![2,4].includes(scale))throw new Error('Choose a Topaz scale of 2× or 4×.');
+  if(typeof ensureProcessingInput==='function')await ensureProcessingInput();
   const body=provider==='topaz'?{scale,stretch:$('#fits-stretch').value,...topazRequestSnapshot()}:{quality:$('#cloud-quality').value,instructions:$('#cloud-instructions').value,stretch:$('#fits-stretch').value};
   const id=state.image.id;const button=$('#enhance-button');enhancementRunning=true;
   $('#enhancement-provider').disabled=true;$('#topaz-scale').disabled=true;$('#topaz-connect').disabled=true;
@@ -283,7 +284,7 @@ async function runEnhancement(){
   try{
     await busy(button,label,async()=>{
       const options=provider==='local'?{method:'POST'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(provider==='topaz'?450000:360000)};
-      const result=await api(`/api/images/${id}/${endpoint}`,options);
+      const result=provider!=='local'&&typeof startBackgroundEnhancement==='function'?await startBackgroundEnhancement(id,provider,body):await api(`/api/images/${id}/${endpoint}`,options);
       if(state.image?.id===id){state.image=result;renderEnhancementComparison(provider==='local'?'local':result.cloud_ai.variant);$('#image-provenance').textContent=JSON.stringify(result,null,2);}
       toast(state.image?.id===id?'Enhancement saved. Original data preserved.':'Enhancement saved to the original image in your library.');
     });

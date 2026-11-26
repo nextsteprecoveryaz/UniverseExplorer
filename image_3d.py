@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 import astro_scene
 import science
+import gpu_resources
 
 ROOT = Path(__file__).resolve().parent
 STORE = ROOT / 'data' / 'image-3d'
@@ -119,6 +120,7 @@ class CreateJob(BaseModel):
     image_id: str = Field(pattern=r'^[0-9a-f]{32}$')
     mode: Literal['astronomy', 'trellis'] = 'astronomy'
     source: Literal['original', 'enhanced'] = 'original'
+    variant: str|None = Field(default=None,pattern=r'^(local|[0-9a-f]{32})$')
     depth: float = Field(default=.35, ge=0, le=1, allow_inf_nan=False)
     seed: int = Field(default=0, ge=0, le=2147483647)
     resolution: Literal[512, 1024] = 512
@@ -129,8 +131,9 @@ def source_input(request, destination):
     metadata = science.metadata(request.image_id)
     variant, provider = 'original', None
     if request.source == 'enhanced':
-        choices=[v for v in [metadata.get('cloud_ai'),*(metadata.get('local_history',[])[-1:])] if v]
-        enhanced = max(choices,key=lambda v:v.get('created_at','')) if choices else None
+        choices=[v for v in [*metadata.get('cloud_history',[]),metadata.get('cloud_ai'),*metadata.get('local_history',[])] if v]
+        enhanced = next((v for v in choices if v.get('variant')==request.variant),None) if request.variant else max(choices,key=lambda v:v.get('created_at','')) if choices else None
+        if request.variant and request.variant!='local' and not enhanced:raise ValueError('The selected saved enhancement version is unavailable.')
         if enhanced:
             variant_id = enhanced.get('variant', '')
             if not re.fullmatch('[0-9a-f]{32}', variant_id):
@@ -141,7 +144,7 @@ def source_input(request, destination):
             provider = {key: enhanced[key] for key in ('provider', 'model', 'variant') if key in enhanced}
             size=enhanced.get('output_size',[])
             if len(size)==2 and size[0]*size[1]>25_000_000:raise ValueError('3D input is limited to 25 million pixels. Use a 2× enhancement or the original.')
-        elif metadata.get('ai'):
+        elif metadata.get('ai') and request.variant in (None,'local'):
             path = science.IMAGES / (request.image_id + '-ai.png')
             variant, provider = 'local-ai', {'model': metadata['ai'].get('model')}
         else:
@@ -288,6 +291,14 @@ def run_trellis(job_id, request, config):
 
 
 def run_job(job_id, request, metadata, source, config):
+    if request.mode!='trellis':return _run_job(job_id,request,metadata,source,config)
+    try:
+        with gpu_resources.reserve('trellis',job_id,lambda:read_job(job_id)['state']=='cancelled',lambda:update_job(job_id,state='queued',progress='Waiting for the GPU; another local job is running')):
+            return _run_job(job_id,request,metadata,source,config)
+    except InterruptedError:
+        with LOCK:ACTIVE.pop(job_id,None)
+
+def _run_job(job_id, request, metadata, source, config):
     try:
         if read_job(job_id)['state'] == 'cancelled':
             return

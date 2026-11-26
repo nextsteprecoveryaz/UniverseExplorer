@@ -193,14 +193,16 @@ class Image3DWorkspace {
     const source = this.el('[data-3d="source"]'), previous = source.value;
     source.replaceChildren(new Option('Original image', 'original'));
     if (enhancedSource(image)) source.add(new Option('Latest enhanced image' + (enhancedSource(image).provider ? ' · ' + enhancedSource(image).provider : ''), 'enhanced'));
-    source.value = !changed && previous === 'enhanced' && enhancedSource(image) ? 'enhanced' : 'original';
+    for(const version of [...(image?.local_history||[]),...(image?.cloud_history||[])])source.add(new Option(`${version.model||version.provider} · ${(version.output_size||[]).join(' × ')} · ${version.created_at||''}`,version.variant));
+    if(image?.ai)source.add(new Option('Saved CPU enhancement','local'));
+    source.value = !changed && [...source.options].some(option=>option.value===previous) ? previous : 'original';
     this.updateThumbnail(); this.renderControls();
     this.jobs.setContext(imageKey(image), this.visible && !document.hidden);
     if (this.visible) { this.refreshHistory(); if (this.asset && !this.renderer) this.loadAsset(this.asset); }
   }
   updateThumbnail() {
-    const enhanced = this.el('[data-3d="source"]').value === 'enhanced';
-    const source = enhancedSource(this.image);
+    const selection=this.el('[data-3d="source"]').value,enhanced=selection!=='original';
+    const source = selection==='enhanced'?enhancedSource(this.image):selection==='local'?this.image?.ai:[...(this.image?.local_history||[]),...(this.image?.cloud_history||[])].find(v=>v.variant===selection);
     let url = safeURL(enhanced ? source?.url || source?.preview_url || this.image?.ai_url : this.image?.preview_url);
     if (url && !enhanced && this.image?.scientific) { const preview = new URL(url); preview.searchParams.set('stretch', this.image.display_stretch || 'asinh'); url = preview.href; }
     const thumbnail = this.el('[data-3d="thumbnail"]');
@@ -248,7 +250,8 @@ class Image3DWorkspace {
     const seedInput = this.el('[data-3d="seed"]');
     if (this.mode() === 'trellis' && !seedInput.reportValidity()) return;
     this.finishedJob = null;
-    await this.jobs.start({image_id: imageKey(this.image), mode: this.mode(), source: this.el('[data-3d="source"]').value, stretch: this.image.display_stretch || 'asinh', depth: Number(this.el('[data-3d="depth"]').value), seed: Number(seedInput.value), resolution: Number(this.el('[data-3d="resolution"]').value)});
+    const selected=this.el('[data-3d="source"]').value;
+    await this.jobs.start({image_id: imageKey(this.image), mode: this.mode(), source:selected==='original'?'original':'enhanced',variant:['original','enhanced'].includes(selected)?null:selected, stretch: this.image.display_stretch || 'asinh', depth: Number(this.el('[data-3d="depth"]').value), seed: Number(seedInput.value), resolution: Number(this.el('[data-3d="resolution"]').value)});
   }
   updateJob(job) {
     this.el('[data-3d="job"]').hidden = false;

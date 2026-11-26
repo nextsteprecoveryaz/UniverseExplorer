@@ -33,13 +33,39 @@ def isolated(tmp_path, monkeypatch):
     return TestClient(app)
 
 
-@pytest.mark.parametrize('source_survey', ['webb-color', 'hubble-color', 'cefca-virgo', 'sdss-color', 'oxygen', 'unknown', None])
+@pytest.mark.parametrize('source_survey', ['webb-color', 'hubble-color', 'oxygen', 'unknown', None])
 def test_new_source_waypoints_default_to_optical_for_sparse_or_unknown_surveys(source_survey):
     media={'kind':'featured', 'id':'target', 'title':'Target', 'ra':12, 'dec':-30, 'survey':source_survey}
     stop=routes.stop_for(media)
     assert stop.survey=='optical'
     assert stop.source.model_dump()=={'kind':'featured','id':'target'}
     assert media['survey']==source_survey
+
+
+@pytest.mark.parametrize('survey', ['rubin-2026','rubin-first-look','desi-dr11','sdss-color','cefca-virgo'])
+def test_new_saved_waypoints_keep_their_selected_published_survey(survey):
+    media={'kind':'featured','id':'target','title':'Target','ra':12,'dec':-30,'survey':survey}
+    assert routes.stop_for(media).survey==survey
+    original={'stops':[routes.stop_for(media).model_dump()],'track':[]}
+    copied=tour_surveys.clone_route(original,'saved')
+    assert copied==original and copied is not original
+
+
+def test_mixed_survey_pack_never_substitutes_dss2_for_unrenderable_rubin(isolated,monkeypatch):
+    original={'id':'saved','revision':1,'title':'Mixed map tour','kind':'waypoints','stops':[
+        {'ra':150,'dec':3,'fov':.1,'survey':'rubin-2026'},
+        {'ra':210,'dec':25,'fov':.1,'survey':'sdss-color'}],'track':[]}
+    monkeypatch.setattr(routes,'read',lambda _:original)
+    calls=[]
+    def render(view,pin):
+        calls.append(view['survey']);return {'survey':view['survey'],'url':'/saved.png'}
+    monkeypatch.setattr(atlas,'survey_view',render)
+    result=isolated.post('/api/atlas/packs/saved?survey=saved')
+    assert result.status_code==200
+    pack=result.json()['result']
+    assert pack['state']=='partial' and len(pack['errors'])==1
+    assert pack['route']['stops'][0]['survey']=='rubin-2026'
+    assert calls==['sdss-color'] and pack['views'][1]['view']['survey']=='sdss-color'
 
 
 @pytest.mark.parametrize('survey', tour_surveys.ALLOWED_SURVEYS)

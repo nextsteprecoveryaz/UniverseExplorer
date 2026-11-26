@@ -31,6 +31,32 @@ test('prepared tour renderings release to detailed tiles while downloaded packs 
   p.run('atlasUI.pack={id:"saved"};atlasUI.packLayer={id:"view"};atlasRetirePreview(atlasUI.packLayer)');assert.equal(p.run('atlasUI.packLayer.id'),'view');
 });
 
+test('slow detail downloads cannot leave a temporary preview covering the map indefinitely',()=>{
+  const p=automatic(),timers=[];let elapsed=0;
+  p.c.SkyReadiness={busy:()=>true};
+  p.c.setTimeout=(callback,delay)=>{timers.push({callback,delay});return timers.length;};
+  p.run('atlasUI.packLayer={};atlasRetirePreview(atlasUI.packLayer)');
+  while(timers.length){
+    const timer=timers.shift();elapsed+=timer.delay;
+    assert.ok(elapsed<=12000,'Preview retirement must have a bounded deadline');
+    timer.callback();
+  }
+  assert.equal(elapsed,12000);assert.equal(p.run('atlasUI.packLayer'),null);
+  assert.deepEqual(p.removed,['downloaded-tour-view']);
+  assert.match(p.$('#atlas-message').textContent,/continue loading/);
+});
+
+test('a delayed preview retirement never removes a replacement layer or saved pack',()=>{
+  for(const replacement of ['atlasUI.packLayer={id:"newer"}','atlasUI.pack={id:"saved"}']){
+    const p=automatic(),timers=[];
+    p.c.SkyReadiness={busy:()=>true};p.c.setTimeout=callback=>{timers.push(callback);return timers.length;};
+    p.run('atlasUI.packLayer={id:"original"};atlasRetirePreview(atlasUI.packLayer)');
+    p.run(replacement);timers.shift()();
+    assert.equal(timers.length,0);assert.equal(p.removed.length,0);
+    assert.ok(p.run('atlasUI.packLayer'));
+  }
+});
+
 test('upcoming tour previews wait for detail and discard a replaced tour',async()=>{
   const p=automatic(),timers=new Map(),requests=[];let next=0;
   p.c.setTimeout=fn=>{timers.set(++next,fn);return next;};p.c.clearTimeout=id=>timers.delete(id);

@@ -8,6 +8,7 @@ from pydantic import BaseModel,Field
 from PIL import Image,ImageDraw,ImageOps,PngImagePlugin
 import numpy as np
 import science
+import gpu_resources
 from gpu_models import ROOT,PYTHON,MODELS,model_path,MAX_OUTPUT_PIXELS
 
 router=APIRouter(prefix='/api/local-gpu')
@@ -88,10 +89,21 @@ def save_result(job,folder,info,stats):
     with LOCK:
         if job['id'] in CANCEL:temp.unlink(missing_ok=True);raise InterruptedError('Enhancement cancelled.')
         temp.replace(path)
-        m=science.metadata(image_id);m.setdefault('local_history',[]).append(result);science.save_metadata(m)
+        science.update_metadata(image_id,lambda current:current.setdefault('local_history',[]).append(result))
     return result
 
 def run_job(job_id):
+    try:
+        with gpu_resources.reserve('upscale',job_id,lambda:job_id in CANCEL,lambda:update(job_id,status='queued',message='Waiting for the GPU; another local job is running')):
+            _run_job(job_id)
+    except InterruptedError:
+        global ACTIVE
+        update(job_id,status='cancelled',message='Cancelled while waiting for the GPU.')
+        with LOCK:
+            CANCEL.discard(job_id)
+            if ACTIVE==job_id:ACTIVE=None
+
+def _run_job(job_id):
     global ACTIVE
     folder=JOBS/job_id;folder.mkdir(exist_ok=True);watchdog=None
     try:

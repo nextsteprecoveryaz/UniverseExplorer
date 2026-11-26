@@ -247,7 +247,7 @@ def download_pack(route_id:str,survey:tour_surveys.TourSurvey='optical'):
     try:route=tour_surveys.clone_route(expeditions.read(route_id),survey)
     except ValueError as error:raise HTTPException(422,str(error)) from error
     if route['kind']!='waypoints' or not route['stops']:raise HTTPException(400,'Choose a waypoint tour with at least one stop. Continuous recordings can use the visited-tile cache.')
-    require_rendered_views(survey)
+    if survey!='saved':require_rendered_views(survey)
     if CACHED_ONLY:raise HTTPException(409,'Turn off cached-only mode before downloading a tour.')
     # Separate survey selections and preserve every legacy pack and its pinned files.
     ident=cache.key('pack-survey-v2:'+route_id+':'+str(route['revision'])+':'+survey)
@@ -257,7 +257,9 @@ def download_pack(route_id:str,survey:tour_surveys.TourSurvey='optical'):
         for i,stop in enumerate(route['stops']):
             if job['cancelled']:break
             job['progress']=f'View {i+1} of {len(route["stops"])}';entry={'index':i}
-            try:entry['view']=survey_view(stop,ident)
+            try:
+                require_rendered_views(stop['survey'])
+                entry['view']=survey_view(stop,ident)
             except Exception as e:pack['errors'].append({'index':i,'error':str(e)})
             pack['views'].append(entry);cache.save_pack(pack)
         pack['state']='cancelled' if job['cancelled'] else 'partial' if pack['errors'] else 'complete'

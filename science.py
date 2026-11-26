@@ -5,6 +5,9 @@ import io
 import json
 import math
 import uuid
+import os
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import cv2
@@ -21,6 +24,16 @@ IMAGES=ROOT/'data'/'images'
 IMAGES.mkdir(parents=True, exist_ok=True)
 MODEL_SHA='366b33f0084c7b3f2bf6724f0a2c77bca94fcec9d7b6d72389d330073b380d5c'
 Image.MAX_IMAGE_PIXELS=25_000_000
+_METADATA_LOCKS={}
+_METADATA_GUARD=threading.Lock()
+
+@contextmanager
+def image_transaction(image_id):
+    key=str(meta_path(image_id).resolve())
+    with _METADATA_GUARD:
+        lock=_METADATA_LOCKS.setdefault(key,threading.RLock())
+    with lock:
+        yield
 
 def meta_path(image_id):
     if len(image_id)!=32 or any(c not in '0123456789abcdef' for c in image_id):
@@ -28,13 +41,38 @@ def meta_path(image_id):
     return IMAGES/(image_id+'.json')
 
 def metadata(image_id):
-    p=meta_path(image_id)
-    if not p.exists():
-        raise ValueError('Image not found.')
-    return json.loads(p.read_text(encoding='utf-8'))
+    with image_transaction(image_id):
+        p=meta_path(image_id)
+        if not p.exists():
+            raise ValueError('Image not found.')
+        try:
+            return json.loads(p.read_text(encoding='utf-8'))
+        except (ValueError,OSError):
+            backup=p.with_suffix('.json.bak')
+            if backup.exists():return json.loads(backup.read_text(encoding='utf-8'))
+            raise
 
 def save_metadata(m):
-    meta_path(m['id']).write_text(json.dumps(m, allow_nan=False, indent=2), encoding='utf-8')
+    with image_transaction(m['id']):
+        path=meta_path(m['id']);content=json.dumps(m,allow_nan=False,indent=2).encode('utf-8')
+        temporary=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
+        try:
+            with temporary.open('wb') as handle:
+                handle.write(content);handle.flush();os.fsync(handle.fileno())
+            if path.exists():
+                old=path.read_bytes()
+                try:json.loads(old)
+                except (ValueError,UnicodeError):pass
+                else:
+                    backup=path.with_suffix('.json.bak');bt=backup.with_suffix('.bak.tmp')
+                    bt.write_bytes(old);bt.replace(backup)
+            temporary.replace(path)
+        finally:temporary.unlink(missing_ok=True)
+
+def update_metadata(image_id,change):
+    """Serialize a complete read/modify/write, preserving other providers' results."""
+    with image_transaction(image_id):
+        value=metadata(image_id);change(value);save_metadata(value);return value
 
 def stretch_array(arr, mode='asinh'):
     valid=arr[np.isfinite(arr)]
@@ -149,11 +187,9 @@ def enhance(image_id):
     pnginfo=PngImagePlugin.PngInfo()
     pnginfo.add_text('Provenance',json.dumps({'model':'FSRCNN x2','input_sha256':m['sha256'],'scientific_evidence':False}))
     im.save(IMAGES/(image_id+'-ai.png'),pnginfo=pnginfo)
-    m=metadata(image_id)
-    m['ai']={'model':'FSRCNN x2','model_sha256':MODEL_SHA,'input_size':list(image.size),'output_size':list(im.size),
+    result={'model':'FSRCNN x2','model_sha256':MODEL_SHA,'input_size':list(image.size),'output_size':list(im.size),
              'url':f'/api/images/{image_id}/ai','note':'Local CPU neural upscaling of the display preview. May invent or distort details. No new measurements; not used for source detection.'}
-    save_metadata(m)
-    return m
+    return update_metadata(image_id,lambda m:m.update(ai=result))
 
 def detect_sources(image_id,sigma=6.0):
     m=metadata(image_id)

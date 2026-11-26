@@ -2,6 +2,7 @@
 const notebookUI={menu:null,selection:null,timer:null,request:0,selected:[],notes:[],saving:false};
 const notebookBusy=n=>['queued','researching'].includes(n.research?.status);
 const notebookScript=n=>n.research?.edited_narration||n.research?.story||'';
+const notebookReady=n=>Boolean(n.research?.edited_narration||n.research?.story_quality==='researched')&&Boolean(notebookScript(n))&&!notebookBusy(n);
 const notebookLocated=n=>Number.isFinite(n.ra)&&Number.isFinite(n.dec);
 const notebookImage=n=>/^[a-f0-9]{32}$/.test(n.provenance?.image_id||'')?'/api/images/'+n.provenance.image_id+'/preview':null;
 function notebookSources(sources){return storySourcesMarkup({story_sources:sources||[]});}
@@ -51,7 +52,10 @@ function initNotebookSky(){
 async function captureNotebookLocation(selection){
   if(!selection||!state.sky)throw Error('Choose a sky location first.');
   closeNotebookMenu();
-  if(state.sky.isStillActive?.())throw Error('The map is still loading. Let the view settle, then right-click again.');
+  if(globalThis.SkyReadiness){
+    const readiness=await SkyReadiness.wait(state.sky,{timeout:15000});
+    if(!readiness.ready)throw Error('The map is still loading. Let the view settle, then right-click again.');
+  }else if(state.sky.isStillActive?.())throw Error('The map is still loading. Let the view settle, then right-click again.');
   const current=skyView();
   if(['ra','dec','fov','roll','projection','survey'].some(k=>current[k]!==({...selection.view,survey:selection.survey})[k]))throw Error('The view changed. Right-click the location again.');
   const capture=await explorePixelMapping.controller.capturePNG({creditFooter:true});
@@ -72,10 +76,11 @@ function renderNotebookEntries(rows){
       <div class="notebook-research"><span class="overline">${esc(pending?'RESEARCH IN PROGRESS':r.edited_narration?'YOUR NARRATION':r.status?'RESEARCHED FIELD GUIDE':'READY TO RESEARCH')}</span><p class="small muted" role="status">${esc(r.message||'Research this saved position to prepare a narrated tour stop.')}${r.catalog_stale?' Using cached catalog data.':''}</p>${r.identity_label?`<strong>${esc(r.identity_label)}</strong>`:''}
       ${r.detail_warning?`<p class="small muted">${esc(r.detail_warning)}</p>`:''}${r.field_truncated?'<p class="small muted">The label query reached its catalog limit. Zoom in for a more complete local search.</p>':''}
       ${r.candidates?.length>1?`<details><summary>Review nearby catalog matches (${r.candidates.length})</summary><label>Object discussed<select data-note-match="${i}" ${pending?'disabled':''}>${r.candidates.map(o=>`<option value="${esc(o.id)}" ${o.id===r.selected_id?'selected':''}>${esc(o.name)} · ${esc(o.type)} · ${o.separation_arcsec}″ away${o.match_scope==='field'?' · wider field':''}</option>`).join('')}</select></label><p class="small muted">Choose which named object the story discusses. A field association does not identify the exact clicked pixel. Your saved coordinates, image and edited narration stay unchanged.</p></details>`:''}
-      ${script?`<details class="notebook-story" open><summary>Tour story · ${Math.ceil(script.split(/\s+/).length/145*60)} sec</summary>${notebookParagraphs(script)}</details>`:''}${notebookSources(r.sources)}${r.checked_at?`<div class="small muted">Checked ${date(r.checked_at)}${r.edited_narration?' · narration edited by you':''}</div>`:''}</div>
-      <div class="note-actions">${notebookLocated(n)?`<button class="text-button" data-note-research="${i}" ${pending?'disabled':''}>${pending?'Researching…':script?'Research again':'Research this location'}</button><button class="text-button" data-note-story="${i}" ${pending?'disabled':''}>Edit narration</button><button class="text-button" data-note-tour="${i}" ${pending||!script?'disabled':''}>Use in tour</button><button class="text-button" data-note-visit="${i}">Revisit field ↗</button>`:''}${image?`<button class="text-button" data-note-image="${i}">Open saved image</button>`:''}<button class="text-button delete-note" data-note-delete="${i}">Delete</button></div><details><summary>Data provenance</summary><pre>${esc(JSON.stringify({capture:n.provenance,research:r},null,2))}</pre></details></article>`;
+      ${script?`<details class="notebook-story"><summary>${notebookReady(n)?'Tour story':'Catalog notes · create a researched story to narrate'} · ${Math.ceil(script.split(/\s+/).length/145*60)} sec</summary>${notebookParagraphs(script)}</details>`:''}${notebookSources(r.sources)}${r.checked_at?`<div class="small muted">Checked ${date(r.checked_at)}${r.edited_narration?' · narration edited by you':''}</div>`:''}</div>
+      <div class="note-actions">${notebookLocated(n)?`<button class="text-button" data-note-research="${i}" ${pending?'disabled':''}>${pending?'Researching…':script?'Research again':'Research this location'}</button><button class="text-button" data-note-biography="${i}" ${pending?'disabled':''}>${r.story_quality==='researched'?'Open saved object story':'Create researched story'}</button><button class="text-button" data-note-story="${i}" ${pending?'disabled':''}>Edit narration</button><button class="text-button" data-note-tour="${i}" ${!notebookReady(n)?'disabled':''}>Use in tour</button><button class="text-button" data-note-visit="${i}">Revisit field ↗</button>`:''}${image?`<button class="text-button" data-note-image="${i}">Open saved image</button>`:''}<button class="text-button delete-note" data-note-delete="${i}">Delete</button></div><details><summary>Data provenance</summary><pre>${esc(JSON.stringify({capture:n.provenance,research:r},null,2))}</pre></details></article>`;
   }).join(''):'<div class="empty-state"><span class="empty-symbol">▤</span><h2>Every discovery starts with a question.</h2><p>Right-click a location in Explore the sky to save its image and start a researched guide.</p></div>';
   $$('[data-note-research]').forEach(b=>b.onclick=()=>busy(b,'Researching…',async()=>{await jsonPost('/api/notebook/'+rows[Number(b.dataset.noteResearch)].id+'/research',{});await loadNotes();}));
+  $$('[data-note-biography]').forEach(b=>b.onclick=()=>busy(b,'Preparing story…',async()=>{const n=rows[Number(b.dataset.noteBiography)];if(n.research?.story_quality!=='researched'){await jsonPost('/api/notebook/'+n.id+'/research-story',{retry:true});await loadNotes();}else{const o=n.research.candidates?.find(o=>o.id===n.research.selected_id);if(o){showPage('explore');showObjectDetail(o);setMapPanel('objects',false);}}}));
   $$('[data-note-story]').forEach(b=>b.onclick=()=>editNotebookStory(rows[Number(b.dataset.noteStory)]));
   $$('[data-note-match]').forEach(el=>el.onchange=async()=>{const n=rows[Number(el.dataset.noteMatch)];el.disabled=true;try{await api('/api/notebook/'+n.id+'/identify',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:n.revision,candidate_id:el.value})});await loadNotes();}catch(e){failure(e);await loadNotes();}finally{el.disabled=false;}});
   $$('[data-note-tour]').forEach(b=>b.onclick=()=>{const id=rows[Number(b.dataset.noteTour)].id;if(!notebookUI.selected.includes(id))notebookUI.selected.push(id);showPage('routes');$('#notebook-tour-builder').scrollIntoView({behavior:'smooth'});});
@@ -93,7 +98,7 @@ function editNotebookStory(n){
 function renderNotebookTourPicker(){
   const host=$('#notebook-tour-entries');if(!host)return;
   const rows=notebookUI.notes.filter(notebookLocated),ids=new Set(rows.map(n=>n.id));notebookUI.selected=notebookUI.selected.filter(id=>ids.has(id));
-  host.innerHTML=rows.length?rows.map(n=>{const ready=Boolean(notebookScript(n))&&!notebookBusy(n);return `<label class="notebook-tour-choice"><input type="checkbox" data-tour-note="${n.id}" ${notebookUI.selected.includes(n.id)?'checked':''} ${ready?'':'disabled'}>${notebookImage(n)?`<img src="${notebookImage(n)}" alt="" loading="lazy">`:''}<span><strong>${esc(n.title)}</strong><small>${esc(ready?n.research?.identity_label||'Your narration':notebookBusy(n)?'Researching…':'Open Notebook to research or write a story')}</small></span></label>`;}).join(''):'<p class="small muted">Save locations in Discovery notebook to build your own tour.</p>';
+  host.innerHTML=rows.length?rows.map(n=>{const ready=notebookReady(n);return `<label class="notebook-tour-choice"><input type="checkbox" data-tour-note="${n.id}" ${notebookUI.selected.includes(n.id)?'checked':''} ${ready?'':'disabled'}>${notebookImage(n)?`<img src="${notebookImage(n)}" alt="" loading="lazy">`:''}<span><strong>${esc(n.title)}</strong><small>${esc(ready?n.research?.identity_label||'Your narration':notebookBusy(n)?'Researching…':'Open Notebook to research or write a story')}</small></span></label>`;}).join(''):'<p class="small muted">Save locations in Discovery notebook to build your own tour.</p>';
   $$('[data-tour-note]').forEach(el=>el.onchange=()=>{if(el.checked&&!notebookUI.selected.includes(el.dataset.tourNote))notebookUI.selected.push(el.dataset.tourNote);else if(!el.checked)notebookUI.selected=notebookUI.selected.filter(id=>id!==el.dataset.tourNote);renderNotebookTourOrder();});
   renderNotebookTourOrder();
 }
@@ -101,7 +106,7 @@ function renderNotebookTourOrder(){
   const entries=notebookUI.selected.map(id=>notebookUI.notes.find(n=>n.id===id)).filter(Boolean);
   $('#notebook-tour-order').innerHTML=entries.map((n,i)=>`<li><span>${i+1}. ${esc(n.title)}</span><button class="text-button" data-notebook-move="${i}:-1" ${i===0?'disabled':''} aria-label="Move selected stop ${i+1} up">↑</button><button class="text-button" data-notebook-move="${i}:1" ${i===entries.length-1?'disabled':''} aria-label="Move selected stop ${i+1} down">↓</button></li>`).join('');
   $('#notebook-tour-count').textContent=`${entries.length} selected · stories and source links will be copied into the tour`;
-  const disabled=notebookUI.saving||!entries.length||entries.length>50||entries.some(n=>!notebookScript(n)||notebookBusy(n));
+  const disabled=notebookUI.saving||!entries.length||entries.length>50||entries.some(n=>!notebookReady(n));
   for(const id of ['notebook-tour-create','notebook-tour-play'])$('#'+id).disabled=disabled;
   $$('[data-notebook-move]').forEach(b=>b.onclick=()=>{const [i,d]=b.dataset.notebookMove.split(':').map(Number),ids=notebookUI.selected;[ids[i],ids[i+d]]=[ids[i+d],ids[i]];renderNotebookTourOrder();});
 }

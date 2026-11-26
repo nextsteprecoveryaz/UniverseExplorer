@@ -80,9 +80,9 @@ test('full-resolution export uses the original file and shared channel gains whi
   assert.equal(h.current.sha256,'unchanged-sha256');assert.equal(h.current.extra.pixel_mapping.display.red,.5);
 });
 
-test('FITS uses the selected display stretch and never loads the original FITS for color export',async()=>{
+test('FITS uses the full-resolution display with the selected stretch for color export',async()=>{
   const h=harness();h.setImage({...h.current,scientific:true,name:'Science.fits',preview_url:'/one/preview?stretch=log'});
-  const result=await h.controller.capture();assert.deepEqual(h.sources,['/one/preview?stretch=log']);
+  const result=await h.controller.capture();assert.deepEqual(h.sources,['/api/images/one/display-native?stretch=log']);
   assert.equal(result.metadata.parent_image.scientific,true);assert.equal(result.metadata.calibrated,false);
 });
 

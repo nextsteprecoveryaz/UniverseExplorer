@@ -9,10 +9,12 @@ from app import app
 import discovery_notebook as notebook
 import expeditions
 import science
+import object_research
 
 
 @pytest.fixture
 def client(tmp_path,monkeypatch):
+    monkeypatch.setattr(object_research,'ROOT',tmp_path/'object-research')
     async def no_details(name):return None
     monkeypatch.setattr(notebook.object_facts,'lookup',no_details)
     monkeypatch.setattr(notebook,'PATH',tmp_path/'notes.sqlite3')
@@ -38,7 +40,10 @@ def candidate(**kw):
 
 def researched(client,**kw):
     note=add(client,**kw);result={'catalog_available':True,'candidates':[{**candidate(),'separation_arcsec':0}]}
-    return notebook.write_research(note['id'],notebook.compose(note,result))
+    composed=notebook.compose(note,result)
+    # Explicitly authored fixtures may become tour scripts; catalog drafts may not.
+    composed['edited_narration']=composed['story']
+    return notebook.write_research(note['id'],composed)
 
 
 def test_schema_migration_preserves_legacy_notes_and_creates_backup(client):

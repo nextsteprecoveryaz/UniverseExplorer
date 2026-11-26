@@ -203,3 +203,17 @@ test('native layers that finish decoding late cannot add photos during a tour',(
   p.run('closeRoutePlayer()');added({detail:{layer:{layer:'outside-tour'}}});
   assert.ok(!removed.includes('outside-tour'));
 });
+
+test('saved survey mode preserves Rubin and DESI stops after toggling a continuous survey',()=>{
+  const p=player();p.run(`state.config.surveys.push({id:'rubin-2026',name:'Rubin'},{id:'desi-dr11',name:'DESI'});
+    tourSkyChoice='saved';routePlayer.route.stops=[{...stop,survey:'rubin-2026'},{...stop,survey:'desi-dr11',ra:210}];
+    routePlayer.route.media=[{narration:'A saved galaxy story.'},null];routePlayer.savedRoute=structuredClone(routePlayer.route);
+    routePlayer.timeline=RouteTimeline.build(routePlayer.route,stop);applyRouteSkySurvey();`);
+  assert.equal(p.run('routePlayer.route.stops[0].survey'),'rubin-2026');
+  assert.equal(p.run('routePlayer.route.stops[1].survey'),'desi-dr11');
+  p.run("setTourSkySurvey('2mass')");assert.equal(p.run('routePlayer.route.stops[0].survey'),'2mass');
+  p.run("setTourSkySurvey('saved')");assert.equal(p.run('routePlayer.route.stops[0].survey'),'rubin-2026');
+  assert.equal(p.run('routePlayer.route.stops[1].survey'),'desi-dr11');
+  assert.equal(p.run('routePlayer.route.media[0].narration'),'A saved galaxy story.');
+  assert.equal(p.run('tourSkySurvey(routePlayer.route.stops[1])'),'desi-dr11');
+});

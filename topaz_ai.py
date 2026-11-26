@@ -306,13 +306,37 @@ def save_result(image_id, content, job):
                            'face_enhancement': False, 'input_source': job['input_source'],
                            'input_stretch': job['stretch']}, sort_keys=True),
         input_size=job['input_size'], input_sha256=job['input_sha256'], request_id=job['process_id'])
-    result['cloud_ai'].update({'scale': job['scale'], 'input_source': job['input_source'],
+    details={'scale': job['scale'], 'input_source': job['input_source'],
                               'model_label': selected['label'], 'model_family': selected['family'],
                               'parameters': parameters,
-                              'input_stretch': job['stretch']})
-    result.pop('topaz_pending', None)
-    science.save_metadata(result)
-    return result
+                              'input_stretch': job['stretch']}
+    variant=result['cloud_ai']['variant']
+    def finish(current):
+        for saved in current.get('cloud_history',[]):
+            if saved.get('variant')==variant:saved.update(details)
+        if current.get('cloud_ai',{}).get('variant')==variant:current['cloud_ai'].update(details)
+        if current.get('topaz_pending',{}).get('process_id')==job['process_id']:current.pop('topaz_pending',None)
+    return science.update_metadata(image_id,finish)
+
+
+async def check_existing(image_id):
+    """Only poll a stored process ID. Never submit an upscale from this action."""
+    metadata=science.metadata(image_id);job=metadata.get('topaz_pending')
+    if not job:raise TopazError('No pending Topaz result exists for this image.',409)
+    key=get_key()
+    if not key:raise TopazError('Connect Topaz to check this existing result.',409)
+    try:
+        async with make_client() as client:
+            output=await asyncio.wait_for(wait_for_result(client,key,process_id(job['process_id'])),WAIT_SECONDS)
+    except TopazError as exc:
+        if getattr(exc,'terminal_state',None):
+            def terminal(current):
+                current.pop('topaz_pending',None);current['topaz_last_job']={**job,'status':exc.terminal_state}
+            science.update_metadata(image_id,terminal)
+        raise
+    except (httpx.HTTPError,TimeoutError) as exc:
+        raise TopazError('The existing Topaz result is not ready. Check again later; no new upscale was submitted.',504) from exc
+    return await run_in_threadpool(save_result,image_id,output,job)
 
 
 async def enhance(image_id, scale=2, stretch='asinh', model=MODEL, parameters=None):
@@ -347,19 +371,18 @@ async def enhance(image_id, scale=2, stretch='asinh', model=MODEL, parameters=No
                        'stretch': stretch if metadata['scientific'] else None,
                        'input_source': source, 'created_at': integrations.now()}
                 # Keep the job across a poll timeout or server restart to avoid a second paid submission.
-                metadata['topaz_pending'] = job
-                science.save_metadata(metadata)
+                science.update_metadata(image_id,lambda current:current.update(topaz_pending=job))
                 BALANCE = None
             output = await asyncio.wait_for(wait_for_result(client, key, process_id(job['process_id'])), WAIT_SECONDS)
     except TopazError as exc:
         if job and getattr(exc, 'terminal_state', None):
-            metadata.pop('topaz_pending', None)
-            metadata['topaz_last_job'] = {**job, 'status': exc.terminal_state}
-            science.save_metadata(metadata)
+            def terminal(current):
+                current.pop('topaz_pending',None);current['topaz_last_job']={**job,'status':exc.terminal_state}
+            science.update_metadata(image_id,terminal)
         raise
     except (httpx.HTTPError, TimeoutError) as exc:
         if job:
-            message = 'Topaz job ' + process_id(job['process_id']) + ' is saved, but its result is not ready here. Click Upscale again with the same settings to check it without another submission.'
+            message = 'Topaz job ' + process_id(job['process_id']) + ' is saved, but its result is not ready here. Use Check existing result in Jobs; this never submits another upscale.'
         else:
             message = 'The Topaz connection ended before a job identifier arrived. Check your Topaz API jobs before trying again; an upscale may have been submitted.'
         raise TopazError(message, 504) from exc

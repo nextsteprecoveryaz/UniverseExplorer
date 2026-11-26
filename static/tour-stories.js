@@ -1,12 +1,12 @@
 'use strict';
 function tourStoryNeeded(route,index){
   const stop=route.stops[index],media=route.media?.[index];
-  if(stop?.guide||media?.kind==='notebook')return false;
-  if(media?.tour_story)return media.tour_story.survey!==tourSkySurvey();
+  if(stop?.guide){const g=stop.guide;if(g.story_survey&&g.story_survey!==tourSkySurvey(stop))return true;return !g.research_id&&!g.edited&&!['researched','authored'].includes(g.story_quality);}
+  if(media?.tour_story)return media.tour_story.survey!==tourSkySurvey(stop);
   return !media?.narration?.trim();
 }
 async function prepareTourStory(route,index,retry=false){
-  return jsonPost('/api/navigation/stories',{stop:{...route.stops[index],survey:tourSkySurvey()},retry});
+  return jsonPost('/api/navigation/stories',{stop:{...route.stops[index],survey:tourSkySurvey(route.stops[index])},retry});
 }
 function tourStoryMarkup(media){
   const story=media?.tour_story;if(!story?.story?.paragraphs)return `<p>${esc(media?.description||'')}</p>`;

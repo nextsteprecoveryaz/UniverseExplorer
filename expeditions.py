@@ -63,6 +63,9 @@ class NotebookGuide(Strict):
     researched_at:str|None=Field(default=None,max_length=80)
     credit:str=Field(default='',max_length=1000)
     edited:bool=False
+    story_quality:Literal['legacy','researched','authored']='legacy'
+    voice_id:str|None=Field(default=None,pattern=r'^[A-Za-z0-9]{10,64}$')
+    story_survey:str|None=Field(default=None,max_length=100)
 
 class ObjectGuide(Strict):
     research_id:str=Field(pattern=r'^[a-f0-9]{64}$')
@@ -75,6 +78,7 @@ class ObjectGuide(Strict):
     voice_id:str=Field(pattern=r'^[A-Za-z0-9]{10,64}$')
     narrator:Literal['elevenlabs']='elevenlabs'
     credit:str=Field(default='OpenAI research from linked sources; saved object story.',max_length=1000)
+    story_survey:str|None=Field(default=None,max_length=100)
 
 class Stop(View):
     title:str=Field(default='Sky waypoint',min_length=1,max_length=200)

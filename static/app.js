@@ -37,6 +37,7 @@ function currentField(){
   return {ra:state.ra,dec:state.dec,fov:state.fov,survey:state.survey};
 }
 function showPage(page){
+  if(page!=='library')globalThis.LibraryUI?.pauseAudio();
   if(page!=='explore'&&typeof closeNotebookMenu==='function')closeNotebookMenu();
   if(page!=='lab')window.ImageLab3D?.close();
   if(typeof researchLeaving==='function'&&page!=='research')researchLeaving();
@@ -49,6 +50,7 @@ function showPage(page){
   $$('.nav-item').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
   if(page==='notebook')loadNotes().catch(failure);
   if(page==='lab')loadLibrary().catch(failure);
+  if(page==='library')LibraryUI.load();
   if(page==='journeys')loadJourneyPage().catch(failure);
   if(page==='routes')loadNavigationPage().catch(failure);
   if(page==='compare')openComparison().catch(failure);
@@ -59,6 +61,7 @@ function showPage(page){
   if(page==='archive')$('#archive-position').textContent=`RA ${state.ra.toFixed(5)}°  DEC ${state.dec.toFixed(5)}°`;
   if(page==='explore')window.dispatchEvent(new Event('resize'));
   if(page!=='explore')stopObjectVideo();
+  globalThis.WorkspaceUI?.pageChanged(page);
 }
 function coordinates(){
   if(!state.sky)return;
@@ -113,6 +116,7 @@ function chooseSurvey(id){
     try{const layer=state.sky.setBaseImageLayer(atlasSurveyURL(survey));if(typeof bindExplorePixelMapping==='function')bindExplorePixelMapping(id,layer);$('#sky-status').innerHTML='<i></i> '+esc(survey.tag)+' · SKY ATLAS';}
     catch(e){failure(e);}
   }
+  globalThis.WorkspaceUI?.surveyChanged();
 }
 function flyTo(destination){
   if(typeof stopObjectVideo==='function')stopObjectVideo();
@@ -141,6 +145,7 @@ async function initSky(){
     if(!window.A)throw new Error('The CDS sky viewer could not load. Check your internet connection and reload.');
     await A.init;
     state.sky=A.aladin('#aladin-lite-div',{survey:atlasSurveyURL(state.config.surveys.find(s=>s.id===state.survey)),target:`${state.ra} ${state.dec}`,fov:state.fov,projection:'AIT',cooFrame:'ICRSd',showReticle:false,showZoomControl:false,showFullscreenControl:false,showLayersControl:false,showGotoControl:false,showShareControl:false,showFrame:false,showCooLocation:false,showProjectionControl:false,showFov:false,showCooGrid:false,showStatusBar:true,showCooGridControl:false,showSimbadPointerControl:false,showContextMenu:true,backgroundColor:'#03070c'});
+    globalThis.SkyReadiness?.attach(state.sky);
     $('#aladin-lite-div').addEventListener('pointerdown',()=>{cancelAnimationFrame(travelFrame);if(typeof cancelDestinationVisit==='function')cancelDestinationVisit();});
     installTourLayerGuard(state.sky);
     $('#aladin-lite-div').addEventListener('wheel',()=>{cancelAnimationFrame(travelFrame);if(typeof cancelDestinationVisit==='function')cancelDestinationVisit();},{passive:true});
@@ -179,13 +184,13 @@ async function searchSky(event){
   event.preventDefault();const input=$('#search-input');const name=input.value.trim();if(!name)return;
   input.disabled=true;
   try{
-    const known=state.config.destinations.find(d=>d.name.toLowerCase()===name.toLowerCase());
-    if(known){flyTo(known);return;}
+    const known=[...(typeof destinationCatalog==='function'?destinationCatalog():[]),...state.config.destinations].find(d=>d.name.toLowerCase()===name.toLowerCase());
+    if(known){flyTo({...known,survey:state.survey});return;}
     const coord=name.match(/^([+-]?\d+(?:\.\d+)?)\s*[, ]\s*([+-]?\d+(?:\.\d+)?)$/);
     let target;
     if(coord){target={ra:Number(coord[1]),dec:Number(coord[2])};if(target.ra<0||target.ra>=360||Math.abs(target.dec)>90)throw new Error('Use RA from 0 to under 360°, and Dec from −90° to +90°.');}
     else target=await api('/api/resolve?name='+encodeURIComponent(name));
-    flyTo({...target,name,fov:.5,survey:'optical',type:'YOUR DESTINATION'});
+    flyTo({...target,name,fov:.5,survey:state.survey,type:'YOUR DESTINATION'});
   }catch(e){failure(e);}finally{input.disabled=false;}
 }
 function mjdDate(mjd){return mjd ? new Date((Number(mjd)-40587)*86400000).toLocaleDateString(): 'Unknown';}
@@ -252,15 +257,16 @@ function renderAI(){
   renderEnhancementComparison();
 }
 async function loadLibrary(){
-  const data=await api('/api/images');
-  $('#image-library').innerHTML=data.rows.length?'<div class="overline">RECENT IMAGES · SAVED ON THIS PC</div><div class="library-items">'+data.rows.map((m,i)=>`<button class="library-item" data-library="${i}"><img src="${m.preview_url}" alt="" loading="lazy"><span>${esc(m.name)}<small>${m.scientific?'Original FITS':'Display image'}${m.ai||m.cloud_ai||m.local_history?.length?' · AI view available':''}</small></span></button>`).join('')+'</div>':'';
-  $$('[data-library]').forEach(b=>b.onclick=()=>openImage(data.rows[Number(b.dataset.library)]));
+  return LibraryUI.loadImages();
 }
 async function captureSky(){
   if(!state.sky)throw new Error('Connect the interactive sky viewer first.');
   showPage('explore');
   await new Promise(resolve=>setTimeout(resolve,200));
-  if(typeof state.sky.isStillActive==='function'){
+  if(globalThis.SkyReadiness){
+    const readiness=await SkyReadiness.wait(state.sky,{timeout:15000});
+    if(!readiness.ready)throw new Error('Sky tiles are still loading. Wait for the view to settle, then capture again.');
+  }else if(typeof state.sky.isStillActive==='function'){
     const deadline=Date.now()+15000;
     while(state.sky.isStillActive()&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,250));
     if(state.sky.isStillActive())throw new Error('Sky tiles are still loading. Wait for the view to settle, then capture again.');
@@ -342,7 +348,7 @@ async function loadNotes(){
   const request=++notebookUI.request,result=await api('/api/notes');if(request!==notebookUI.request)return;renderNotebookEntries(result.rows);
 }
 function about(){
-  modal('Your personal observatory',`<div class="modal-body"><h3>Explore light that has reached us.</h3><p>This is a 2D celestial atlas of observed fields. You can pan across the sky and zoom into released imagery; distances and depth are not reconstructed as a physical 3D universe.</p><h3>Two views of the telescopes</h3><p>Space Telescope Live supplies schedules and pointing metadata. MAST supplies released science products. The current pointing is not a live camera feed. CDS sky mosaics are selected, cached representations with incomplete coverage.</p><h3>Lenses with a scientific basis</h3><p>Wavelength buttons switch real datasets. Narrowband images may contain continuum and multiple emission lines. They do not automatically measure gas abundance. Blank fields indicate coverage limits.</p><h3>AI for visualization</h3><p>FSRCNN 2× neural upscaling runs on this PC’s CPU. Originals are preserved with SHA-256 hashes. AI images are labeled in the exported pixels and never enter the source detector.</p><h3>Candidate tools</h3><p>FITS source detection, Gaia checks, and box least squares transit fits help organize follow-up work. An unmatched peak or repeating dip is an unconfirmed candidate. Confirm discoveries through independent observations, calibration, artifact rejection, and catalog comparison.</p><h3>Sources & credits</h3><p>${state.config.sources.map(s=>`<a href="${s.url}" target="_blank" rel="noopener">${s.name} ↗</a>`).join('<br>')}<br><a href="https://github.com/Saafke/FSRCNN_Tensorflow" target="_blank" rel="noopener">FSRCNN model by Saafke / OpenCV ↗</a><br><a href="https://docs.astropy.org/en/stable/timeseries/bls.html" target="_blank" rel="noopener">Astropy BLS analysis ↗</a></p><p class="small muted">Telescope images: NASA, ESA, CSA, STScI and their credited observing teams; survey projections: CDS. Use the original product’s attribution for publication.</p></div>`);
+  modal('Your personal observatory',`<div class="modal-body"><h3>Explore light that has reached us.</h3><p>This is a 2D celestial atlas of observed fields. You can pan across the sky and zoom into released imagery; distances and depth are not reconstructed as a physical 3D universe.</p><h3>Two views of the telescopes</h3><p>Space Telescope Live supplies schedules and pointing metadata. MAST supplies released science products. The current pointing is not a live camera feed. CDS sky mosaics are selected, cached representations with incomplete coverage.</p><h3>Lenses with a scientific basis</h3><p>Wavelength buttons switch real datasets. Narrowband images may contain continuum and multiple emission lines. They do not automatically measure gas abundance. Blank fields indicate coverage limits.</p><h3>AI for visualization</h3><p>Local NVIDIA upscaling and live WebGPU refinement run on this PC. Optional cloud editors use your connected accounts. Choose the processing input and check its dimensions before generating. Originals are preserved with SHA-256 hashes; AI views do not enter the source detector.</p><h3>Candidate tools</h3><p>FITS source detection, Gaia checks, and box least squares transit fits help organize follow-up work. An unmatched peak or repeating dip is an unconfirmed candidate. Confirm discoveries through independent observations, calibration, artifact rejection, and catalog comparison.</p><h3>Sources & credits</h3><p>${state.config.sources.map(s=>`<a href="${s.url}" target="_blank" rel="noopener">${s.name} ↗</a>`).join('<br>')}<br><a href="https://github.com/Saafke/FSRCNN_Tensorflow" target="_blank" rel="noopener">FSRCNN model by Saafke / OpenCV ↗</a><br><a href="https://docs.astropy.org/en/stable/timeseries/bls.html" target="_blank" rel="noopener">Astropy BLS analysis ↗</a></p><p class="small muted">Telescope images: NASA, ESA, CSA, STScI and their credited observing teams; survey projections: CDS. Use the original product’s attribution for publication.</p></div>`);
 }
 async function boot(){
   try{
@@ -386,9 +392,15 @@ async function boot(){
     initSDSS();
     initTelescopeLive();
     initMapPanels();
+    LibraryUI.init();
+    initProcessingInput();
+    initJobs();
+    WorkspaceUI.init();
+    initTourPreparation();
     $('#fits-stretch').onchange=e=>{$('#original-image').src=state.image.preview_url+'?stretch='+e.target.value;updateEnhancementControls();refreshImageLabColors();};
-    $('#image-create-3d').onclick=()=>{
+    $('#image-create-3d').onclick=async()=>{
       if(!state.image)return;
+      try{await ensureProcessingInput();}catch(error){failure(error);return;}
       if(!window.ImageLab3D){toast('The 3D viewer is still loading. Please try again shortly.',true);return;}
       window.ImageLab3D.bind({...state.image,display_stretch:$('#fits-stretch').value});
       window.ImageLab3D.open();
@@ -402,7 +414,7 @@ async function boot(){
     $('#export-transit').onclick=()=>download(state.transit,'transit-candidate-analysis.json');
     $('#export-notebook').onclick=()=>download({app:'Universe Explorer',exported_at:new Date().toISOString(),notes:state.notes},'universe-discovery-notebook.json');
     initSky();refreshLive().catch(failure);loadNotes().catch(failure);
-    setInterval(()=>{if(state.sky&&state.page==='explore'&&typeof state.sky.isStillActive==='function'){$('#sky-status').innerHTML='<i></i> '+(state.sky.isStillActive()?'LOADING OBSERVATION TILES':esc(state.config.surveys.find(s=>s.id===state.survey).tag)+' · SKY ATLAS');}},800);
+    setInterval(()=>{if(state.sky&&state.page==='explore'){const ready=globalThis.SkyReadiness?.status(state.sky);const loading=ready?.busy??state.sky.isStillActive?.();$('#sky-status').innerHTML='<i></i> '+(loading?esc(ready?.reason||'Loading survey tiles'):esc(state.config.surveys.find(s=>s.id===state.survey).tag)+' · '+(ready?.errors?'SOME TILES UNAVAILABLE':'VIEW SETTLED'));}},800);
     setInterval(()=>{if(!document.hidden)refreshLive().catch(()=>{});},60000);
   }catch(e){failure(e);}
 }

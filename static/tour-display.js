@@ -1,10 +1,16 @@
 'use strict';
 const TOUR_SKY_IDS=['optical','2mass','hydrogen','dust'];
-let tourSkyChoice='optical';
-try{const saved=localStorage.getItem('universe-tour-sky');if(TOUR_SKY_IDS.includes(saved))tourSkyChoice=saved;}catch{}
+let tourSkyChoice='saved';
+try{const saved=localStorage.getItem('universe-tour-sky');if(saved==='saved'||TOUR_SKY_IDS.includes(saved))tourSkyChoice=saved;}catch{}
 function tourSkySurveys(){return TOUR_SKY_IDS.map(id=>state.config?.surveys?.find(s=>s.id===id)).filter(Boolean);}
-function tourSkySurvey(){return tourSkySurveys().some(s=>s.id===tourSkyChoice)?tourSkyChoice:'optical';}
-function tourSurveyView(view){return {...view,survey:tourSkySurvey()};}
+function tourSkyMode(){return tourSkyChoice;}
+function tourSavedSurvey(id){return state.config?.surveys?.some(s=>s.id===id)&&!['webb-color','hubble-color','oxygen','sulfur'].includes(id)?id:'optical';}
+function tourSkySurvey(view){
+  if(tourSkyChoice!=='saved')return tourSkySurveys().some(s=>s.id===tourSkyChoice)?tourSkyChoice:'optical';
+  if(!view&&typeof routePlayer!=='undefined'&&routePlayer.route&&state.page==='explore'&&!$('#route-player').hidden)view=routePlayer.route.kind==='recording'?routePlayer.lastView:routePlayer.route.stops?.[routePlayer.index];
+  return tourSavedSurvey(view?.survey||state.survey||'optical');
+}
+function tourSurveyView(view){return {...view,survey:tourSkySurvey(view)};}
 function tourSurveyRoute(route){
   const copy=structuredClone(route);
   copy.stops=(copy.stops||[]).map(tourSurveyView);copy.track=(copy.track||[]).map(tourSurveyView);
@@ -13,13 +19,13 @@ function tourSurveyRoute(route){
 }
 function tourSurveyActive(){return typeof routePlayer!=='undefined'&&Boolean(routePlayer.route)&&state.page==='explore'&&!$('#route-player').hidden;}
 function syncTourSkyControls(){
-  const current=tourSkySurvey();
+  const current=tourSkyMode();
   for(const select of document.querySelectorAll('[data-tour-sky]')){
-    select.innerHTML=tourSkySurveys().map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');select.value=current;
+    select.innerHTML='<option value="saved">Use each stop’s saved survey</option>'+tourSkySurveys().map(s=>`<option value="${esc(s.id)}">${esc(s.name)} · entire tour</option>`).join('');select.value=current;
   }
 }
 function setTourSkySurvey(id){
-  if(!tourSkySurveys().some(s=>s.id===id))return false;
+  if(id!=='saved'&&!tourSkySurveys().some(s=>s.id===id))return false;
   const changed=tourSkyChoice!==id;tourSkyChoice=id;
   try{localStorage.setItem('universe-tour-sky',id);}catch{}
   syncTourSkyControls();

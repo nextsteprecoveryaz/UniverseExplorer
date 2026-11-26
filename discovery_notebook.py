@@ -163,8 +163,28 @@ def compose(note,research,selected=None):
                'The saved view records a direction on the sky; apparent proximity in the image does not establish physical proximity in space.')
         status='unidentified' if research.get('catalog_available') else 'unavailable'
         message='No catalog entry returned in the point or wider field search.' if research.get('catalog_available') else 'SIMBAD is unavailable. The saved image and location are safe; retry the research later.'
-    return {**research,'status':status,'message':message,'selected_id':obj['id'] if obj else None,'identity_label':label,'story':story[:3500],'sources':sources,'checked_at':remote.now(),
+    result={**research,'status':status,'message':message,'selected_id':obj['id'] if obj else None,'identity_label':label,'story':story[:3500],'sources':sources,'checked_at':remote.now(),
+            'story_quality':'catalog','object_research_id':None,'object_research_revision':None,
             'method':'Named catalog records, referenced measurements and checked summaries, assembled locally. Field associations are distinct from exact point matches. General background is separate from target measurements.','research_version':2,'selection_method':research.get('selection_method','automatic')}
+    # A catalog lookup may reuse a paid-for biography, but never initiates a charge.
+    if obj:
+        import object_research
+        saved=object_research.find_saved(target_for(obj))
+        if saved and saved.get('research'):result=attach_biography(result,saved)
+    return result
+
+
+def target_for(obj):
+    import object_research
+    return object_research.Target(id=obj['id'],name=obj['name'],catalog=obj.get('catalog','SIMBAD'),ra=obj['ra'],dec=obj['dec'],
+                                  type=obj.get('type',''),source_url=obj.get('source_url',''))
+
+
+def attach_biography(research,saved):
+    story=saved['research']
+    return {**research,'catalog_story':research.get('catalog_story',research.get('story')),'story':story['narration'],'sources':story['sources'],
+            'story_quality':'researched','object_research_id':saved['id'],'object_research_revision':saved['revision'],
+            'voice_id':saved['voice_id'],'checked_at':story['created_at'],'message':research.get('message','')+' Saved object biography reused. Research and narration are shared with the object card.'}
 
 
 async def investigate(note):
@@ -255,6 +275,10 @@ class NotebookTour(Strict):
     entries:list[Selection]=Field(min_length=1,max_length=50)
 
 
+class StoryResearch(Strict):
+    retry:bool=False
+
+
 @router.get('/{ident}')
 def get_note(ident:str):return read(ident)
 
@@ -263,13 +287,26 @@ def get_note(ident:str):return read(ident)
 def research_note(ident:str):return start_research(ident)
 
 
+@router.post('/{ident}/research-story')
+async def research_biography(ident:str,body:StoryResearch):
+    import object_research
+    note=read(ident)
+    if ident in PENDING:raise HTTPException(409,'Wait for the catalog lookup to finish first.')
+    obj=selected_object(note['research'],note['research'].get('selected_id'))
+    if not obj:raise HTTPException(409,'Research this location and select a named object first, or write your own narration. Coordinates are never sent as a fallback story.')
+    saved=await object_research.research(object_research.Research(target=target_for(obj),retry=body.retry))
+    with LOCK:return write_research(ident,attach_biography(note['research'],saved),note['revision'])
+
+
 @router.put('/{ident}/story')
 def edit_story(ident:str,body:StoryEdit):
     with LOCK:
         note=read(ident)
         if ident in PENDING:raise HTTPException(409,'Wait for research to finish before editing the story.')
         if not body.narration.strip():raise HTTPException(422,'Enter a narration script.')
-        return write_research(ident,{**note['research'],'edited_narration':body.narration.strip(),'edited_at':remote.now()},body.revision)
+        versions=list(note['research'].get('narration_versions',[]))
+        if note['research'].get('edited_narration'):versions.append({'text':note['research']['edited_narration'],'edited_at':note['research'].get('edited_at')})
+        return write_research(ident,{**note['research'],'edited_narration':body.narration.strip(),'edited_at':remote.now(),'narration_versions':versions},body.revision)
 
 
 @router.put('/{ident}/identify')
@@ -295,15 +332,17 @@ def create_tour(body:NotebookTour):
             if selection.revision!=note['revision']:raise HTTPException(409,'A notebook entry changed. Refresh the selection before creating the tour.')
             if note['ra'] is None or note['dec'] is None:raise HTTPException(422,'Every tour stop needs sky coordinates.')
             text=r.get('edited_narration') or r.get('story')
-            if note['id'] in PENDING or not text:raise HTTPException(409,'Finish researching or write a narration for each selected entry first.')
+            if note['id'] in PENDING or not text or (not r.get('edited_narration') and r.get('story_quality')!='researched'):
+                raise HTTPException(409,'Create a researched story or write your narration for each selected entry. Catalog-only summaries and coordinates are not spoken.')
             image_id=p.get('image_id');sha=None
             if image_id:
                 try:sha=science.metadata(image_id)['sha256']
                 except (ValueError,KeyError):image_id=None
             guide=expeditions.NotebookGuide(note_id=note['id'],note_revision=note['revision'],narration=text,description=text,
                 sources=r.get('sources',[]),image_id=image_id,image_sha256=sha,identity_label=r.get('identity_label','User-authored field guide'),
-                researched_at=r.get('checked_at'),credit=p.get('snapshot_credit') or 'Saved sky visualization; see notebook provenance.',edited=bool(r.get('edited_narration')),narrator=body.narrator)
+                researched_at=r.get('checked_at'),credit=p.get('snapshot_credit') or 'Saved sky visualization; see notebook provenance.',edited=bool(r.get('edited_narration')),narrator=body.narrator,
+                story_quality='authored' if r.get('edited_narration') else 'researched',voice_id=r.get('voice_id'))
             view=p.get('view',p);fov=float(view.get('fov',.2));roll=float(view.get('roll',0));projection=view.get('projection','AIT')
             stops.append(expeditions.Stop(title=note['title'],ra=note['ra'],dec=note['dec'],fov=min(360,max(.001,fov)),roll=roll,
-                projection=projection if projection in ('AIT','TAN','SIN') else 'AIT',survey='optical',notes=note['body'][:4000],hold=15,guide=guide))
+                projection=projection if projection in ('AIT','TAN','SIN') else 'AIT',survey=note.get('survey') or 'optical',notes=note['body'][:4000],hold=15,guide=guide))
     return expeditions.create(expeditions.Route(title=body.title,description='A narrated journey through saved discoveries. Stories and source links are preserved as they were when this tour was created.',stops=stops))

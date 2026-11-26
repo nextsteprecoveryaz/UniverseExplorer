@@ -49,13 +49,13 @@ async function playSavedRoute(id,resume=false){
 async function startRouteDocument(route,pack=null,resume=false){
   if(routeRecorder.active){toast('Stop and save the recording before playing a route.',true);return;}
   atlasStopPack();
-  atlasClear();clearTourImageOverlays();route=tourSurveyRoute(route);
+  atlasClear();clearTourImageOverlays();const savedRoute=structuredClone(route);route=tourSurveyRoute(route);
   if(pack){atlasUI.pack=pack;atlasClear();}
   if(route.kind==='recording'?route.track.length<2:!route.stops.length){toast('Add at least one waypoint, or record at least two samples.',true);return;}
   pauseRoute();if(flight.active)exitFlight();showPage('explore');setNearbyVisible(false);
   const progress=resume?route.progress:null;
   const origin=tourSurveyView(progress?.origin||skyView());
-  Object.assign(routePlayer,{route,pack,timeline:RouteTimeline.build(route,origin),elapsed:progress?.elapsed||0,index:-1,waitKey:'',waitSince:0,skipWait:false,projection:null,survey:null});
+  Object.assign(routePlayer,{route,savedRoute,pack,timeline:RouteTimeline.build(route,origin),elapsed:progress?.elapsed||0,index:-1,waitKey:'',waitSince:0,skipWait:false,projection:null,survey:null});
   if(typeof activateNotebookNarration==='function')activateNotebookNarration(route);
   $('#route-player').hidden=false;$('#explore-page').classList.add('route-active');$('#route-playing-title').textContent=route.title;
   syncTourSkyControls();
@@ -148,7 +148,7 @@ function tickRoute(now){
   if(frame.phase==='hold'&&!p.skipWait){
     const key='stop-'+frame.index;
     if(p.waitKey!==key){p.waitKey=key;p.waitSince=now;speakRouteStop();}
-    const pending=state.sky.isStillActive?.();
+    const pending=globalThis.SkyReadiness?.busy(state.sky)??state.sky.isStillActive?.();
     if(pending&&now-p.waitSince<10000){$('#route-play-status').textContent='Loading survey tiles before continuing…';p.frame=requestAnimationFrame(tickRoute);return;}
     if(pending){pauseRoute('Image tiles are still loading · Resume to retry or choose Next');return;}
   }
@@ -165,7 +165,10 @@ function seekRoute(time){
 }
 function applyRouteSkySurvey(){
   const p=routePlayer;if(!p.route||!p.timeline)return;
-  p.route.stops=(p.route.stops||[]).map(tourSurveyView);p.route.track=(p.route.track||[]).map(tourSurveyView);
+  // Keep the original choices when a continuous-survey override is toggled.
+  // Story hydration stays on the current route; only camera views are restored.
+  p.route.stops=(p.route.stops||[]).map((view,i)=>tourSurveyView({...view,survey:p.savedRoute?.stops?.[i]?.survey||view.survey}));
+  p.route.track=(p.route.track||[]).map((view,i)=>tourSurveyView({...view,survey:p.savedRoute?.track?.[i]?.survey||view.survey}));
   p.timeline=RouteTimeline.build(p.route,tourSurveyView(p.timeline.origin));p.survey=null;p.lastView=null;
   atlasClear();clearTourImageOverlays();atlasUI.packIndex=-1;
   applyRouteFrame(RouteTimeline.at(p.timeline,p.elapsed));

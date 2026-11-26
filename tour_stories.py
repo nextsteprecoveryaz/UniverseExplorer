@@ -69,7 +69,11 @@ Write an engaging, factual English guide in three to five connected paragraphs, 
 Identify the familiar object name first. Explain what it is, where it is, and why it is interesting: star formation,
 stellar evolution, galaxy structure, discovery history, or other facts specific to this object. Include an
 approximate distance and constellation when supported. Use a few meaningful quantities in complete sentences,
-prefer spelling quantities in words. Expand M16 to Messier sixteen once, then call it the Eagle Nebula.
+prefer spelling quantities in words. Expand an abbreviated catalog designation once only when needed,
+then use that object's verified familiar name. Confirm catalog-to-common-name equivalences against the
+supplied target identity and sources; never substitute a different object with a similar catalog number.
+Resolve identity conflicts while researching, before writing. Deliver the final story only: no false starts,
+rhetorical guesses, self-corrections, unrelated object comparisons, or digressions about your reasoning.
 Do not list alternative catalog designations, cluster catalog numbers, or long strings of spelled-out numbers.
 Use the familiar name throughout. For an object without a familiar name, introduce only its main catalog name once.
 Never read coordinates, observation
@@ -107,7 +111,9 @@ def normalize_name(name):
 
 
 def context_for(stop):
-    if stop.survey not in SURVEYS:raise HTTPException(422,'Choose a supported continuous sky survey for tour research.')
+    import atlas
+    for ident,survey in atlas.SURVEYS.items():SURVEYS.setdefault(ident,survey.get('description',survey['name']))
+    if stop.survey not in SURVEYS:raise HTTPException(422,'Choose a supported sky survey for tour research.')
     media=expeditions.resolve_notebook(stop.model_dump()) if stop.guide else expeditions.resolve_source(stop.model_dump()['source'])
     media=media or {}
     # A moved waypoint must not inherit the identity of its original source.
@@ -352,9 +358,27 @@ async def generate(context,key,retry):
 @router.post('')
 async def story(body:Request):
     # Authored Notebook stories remain exact; research never rewrites their scripts.
-    if body.stop.guide:
+    if body.stop.guide and (not body.stop.guide.story_survey or body.stop.guide.story_survey==body.stop.survey) and (isinstance(body.stop.guide,expeditions.ObjectGuide) or body.stop.guide.edited or body.stop.guide.story_quality in ('researched','authored')):
         guide=body.stop.guide
         return {'narration':guide.narration,'sources':[s.model_dump() for s in guide.sources],'cached':True,'preserved':True}
+    # Notebook catalog notes are identification aids, not approved speech. Reuse
+    # the exact same permanent object biography as the map card whenever possible.
+    target=None
+    if isinstance(body.stop.guide,expeditions.NotebookGuide):
+        import discovery_notebook
+        try:
+            note=discovery_notebook.read(body.stop.guide.note_id)
+            obj=discovery_notebook.selected_object(note['research'],note['research'].get('selected_id'))
+            if obj:target=discovery_notebook.target_for(obj)
+        except HTTPException:pass
+    elif body.stop.source and body.stop.source.kind=='featured':
+        import object_research
+        obj=expeditions.resolve_source(body.stop.source.model_dump())
+        if obj and obj.get('available'):target=object_research.Target(id=obj['id'],name=obj['name'],catalog=obj['catalog'],ra=obj['ra'],dec=obj['dec'],type=obj.get('type',''),source_url=obj.get('source_url',''))
+    if target:
+        import object_research
+        saved=await object_research.research(object_research.Research(target=target,retry=body.retry))
+        return saved['research']
     return await research_context(context_for(body.stop),body.retry)
 
 

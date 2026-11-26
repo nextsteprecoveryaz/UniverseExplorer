@@ -1,9 +1,19 @@
 'use strict';
 const destinationVisit={serial:0,timer:null,resolveArrival:null,active:false,survey:null};
 let destinationShelfSurvey=null;
-function destinationSurvey(){return state.survey==='sdss-color'?'sdss-color':'optical';}
-function destinationCatalog(){return destinationSurvey()==='sdss-color'?(state.config.sdss_destinations||[]):state.config.destinations;}
-function destinationSurveyName(survey=destinationSurvey()){return survey==='sdss-color'?'SDSS galaxy color':'DSS2';}
+function destinationSurvey(){return $('#destination-scope')?.value==='all'?'optical':state.survey||'optical';}
+function destinationCatalog(){
+  const id=destinationSurvey(),survey=state.config.surveys?.find(s=>s.id===id);
+  if(id==='optical')return state.config.destinations;
+  if(survey?.explore_fields?.length)return survey.explore_fields.map((field,i)=>({...field,id:id+'-field-'+i,research_name:field.name,category:'Published fields',survey:id,field_only:true}));
+  if(id.startsWith('sdss-')||id==='desi-dr11')return (state.config.sdss_destinations||[]).map(d=>({...d,survey:id}));
+  if(['2mass','hydrogen','dust'].includes(id))return state.config.destinations.map(d=>({...d,survey:id}));
+  return [];
+}
+function destinationSurveyName(survey=destinationSurvey()){
+  if(survey==='optical')return 'DSS2';if(survey==='sdss-color')return 'SDSS galaxy color';
+  return state.config.surveys?.find(s=>s.id===survey)?.name||survey;
+}
 function cancelDestinationVisit(){
   if(destinationVisit.active){$('#object-research-audio')?.pause();destinationStatus('Visit paused · select a shortcut to start its saved story.');}
   destinationVisit.serial++;destinationVisit.active=false;clearTimeout(destinationVisit.timer);
@@ -36,8 +46,9 @@ function waitForDestination(d,serial,o){
 async function visitDestinationShortcut(d){
   cancelDestinationVisit();
   if(!state.sky){toast('Connect to the sky map before visiting a destination.',true);return;}
-  const survey=d.survey==='sdss-color'?'sdss-color':'optical',surveyName=destinationSurveyName(survey);
+  const survey=d.survey||destinationSurvey(),surveyName=destinationSurveyName(survey);
   flyTo({...d,survey});
+  if(d.field_only){if(typeof showObjectList==='function')showObjectList();setMapPanel('intro',false);setMapPanel('destinations',false);destinationStatus(d.name+' · official published field · pan and zoom to explore.');return;}
   setMapPanel('objects',false);setMapPanel('destinations',false);
   const o=shortcutObject(d),loaded=showObjectDetail(o),serial=++destinationVisit.serial;
   destinationVisit.active=true;destinationVisit.survey=survey;
@@ -75,19 +86,19 @@ function updateDestinationScroll(){
   $('#destinations-next').disabled=strip.scrollLeft+strip.clientWidth>=strip.scrollWidth-2;
 }
 function renderDestinationShortcuts(){
-  const survey=destinationSurvey(),catalog=destinationCatalog(),categories=[...new Set(catalog.map(d=>d.category))];
+  const survey=destinationSurvey(),catalog=destinationCatalog(),categories=[...new Set(catalog.map(d=>d.category).filter(Boolean))];
   const categoryNode=$('#destination-category'),previousCategory=categoryNode.value;
-  categoryNode.innerHTML='<option value="">All destinations</option>'+categories.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  categoryNode.innerHTML='<option value="">All categories</option>'+categories.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
   categoryNode.value=categories.includes(previousCategory)?previousCategory:'';
   if(destinationShelfSurvey!==survey){
     if(destinationShelfSurvey!==null){$('#destination-search').value='';categoryNode.value='';}
     destinationShelfSurvey=survey;
-    destinationStatus(survey==='sdss-color'?'Explore covered SDSS galaxy fields · existing DSS2 stories and recordings are reused.':'Scroll for 100 destinations · first visit creates a story and narration; saved visits replay locally.');
+    destinationStatus($('#destination-scope')?.value==='all'?'All destinations use DSS2 · selecting one changes the survey. Saved stories and recordings are reused.':catalog[0]?.field_only?'Published fields in this survey · choose a field to explore its original imagery.':survey==='optical'?'Scroll for 100 destinations · first visit creates a story and narration; saved visits replay locally.':survey.startsWith('sdss-')?'Explore SDSS galaxy fields · existing stories and recordings are reused.':'Landmarks in '+destinationSurveyName(survey)+' · coverage and visible detail vary; saved stories are reused.');
   }
   const query=$('#destination-search').value,category=$('#destination-category').value;
   const rows=catalog.map((d,i)=>({d,i})).filter(({d})=>shortcutMatches(d,query,category));
   $('#destination-count').textContent=`${rows.length} of ${catalog.length} · ${destinationSurveyName(survey)}`;
-  $('#destinations').innerHTML=rows.length?rows.map(({d,i})=>`<button class="destination-card ${state.destination?.id===d.id?'active':''}" data-name="${esc(d.name)}" data-destination="${i}" title="${esc(d.name+' · '+d.research_name)}"><span class="num">${String(i+1).padStart(2,'0')}</span><small>${esc(d.type)}</small><strong>${esc(d.name)}</strong><span class="destination-catalog">${esc(d.research_name+(d.view_label?' · '+d.view_label:''))}</span></button>`).join(''):'<p class="small muted">No destinations match. Try a name, catalog number, or another category.</p>';
+  $('#destinations').innerHTML=rows.length?rows.map(({d,i})=>`<button class="destination-card ${state.destination?.id===d.id?'active':''}" data-name="${esc(d.name)}" data-destination="${i}" title="${esc(d.name+' · '+d.research_name)}"><span class="num">${String(i+1).padStart(2,'0')}</span><small>${esc(d.type)}</small><strong>${esc(d.name)}</strong><span class="destination-catalog">${esc(d.research_name+(d.view_label?' · '+d.view_label:''))}</span></button>`).join(''):catalog.length?'<p class="small muted">No destinations match. Try a name, catalog number, or another category.</p>':'<p class="small muted">No curated destinations for this survey yet. Search the sky to keep this layer, or choose All destinations to visit DSS2 landmarks.</p>';
   $$('[data-destination]').forEach(button=>button.onclick=()=>visitDestinationShortcut(catalog[Number(button.dataset.destination)]).catch(failure));
   $('#destinations').scrollLeft=0;requestAnimationFrame(updateDestinationScroll);
 }
@@ -95,6 +106,7 @@ function initDestinationShortcuts(){
   try{$('#destination-auto-narrate').checked=localStorage.getItem('universe-destination-narration')!=='false';}catch{}
   $('#destination-auto-narrate').onchange=()=>{cancelDestinationVisit();stopObjectVideo();try{localStorage.setItem('universe-destination-narration',String($('#destination-auto-narrate').checked));}catch{}destinationStatus($('#destination-auto-narrate').checked?'Select a destination to research, narrate and save its story.':'Automatic narration off · destination cards still open their saved research.');};
   $('#destination-search').oninput=renderDestinationShortcuts;$('#destination-category').onchange=renderDestinationShortcuts;
+  if($('#destination-scope'))$('#destination-scope').onchange=()=>{destinationShelfSurvey=null;$('#destination-search').value='';$('#destination-category').value='';renderDestinationShortcuts();};
   const strip=$('#destinations');strip.addEventListener('scroll',updateDestinationScroll,{passive:true});
   strip.addEventListener('wheel',event=>{
     if(event.ctrlKey||strip.scrollWidth<=strip.clientWidth)return;

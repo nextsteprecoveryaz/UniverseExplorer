@@ -1,0 +1,57 @@
+import copy
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import workspace
+import atlas
+import atlas_cache
+
+
+@pytest.fixture
+def client(tmp_path,monkeypatch):
+    monkeypatch.setattr(workspace,'PATH',tmp_path/'organization.sqlite3')
+    monkeypatch.setattr(atlas_cache,'ROOT',tmp_path/'atlas-cache')
+    monkeypatch.setattr(atlas,'CACHED_ONLY',False)
+    application=FastAPI();application.include_router(workspace.router)
+    return TestClient(application)
+
+
+def test_notebook_organization_does_not_modify_saved_story(client,monkeypatch):
+    notes=[{'id':str(i),'title':f'Object {i}','research':{'story':'A saved story.','story_quality':'researched'},'body':'','tags':[]} for i in range(107)]
+    original=copy.deepcopy(notes)
+    monkeypatch.setattr(workspace.discovery_notebook,'all_notes',lambda:notes)
+    monkeypatch.setattr(workspace.discovery_notebook,'read',lambda ident:notes[int(ident)])
+    response=client.patch('/api/workspace/notebook/104/organization',json={'favorite':True,'tags':['galaxy','galaxy',' nearby ']})
+    assert response.status_code==200 and response.json()['tags']==['galaxy','nearby']
+    page=client.get('/api/workspace/notebook?page=5&page_size=24').json()
+    assert page['total']==107 and len(page['rows'])==11 and page['pages']==5
+    found=client.get('/api/workspace/notebook?favorite=true&tag=galaxy&q=104').json()
+    assert [r['id'] for r in found['rows']]==['104']
+    assert notes==original
+
+
+def test_notebook_status_does_not_present_catalog_fallback_as_story(client,monkeypatch):
+    monkeypatch.setattr(workspace.discovery_notebook,'all_notes',lambda:[
+        {'id':'a','title':'Catalog only','research':{'story':'Coordinates and catalog notes','story_quality':'catalog'}},
+        {'id':'b','title':'Researched','research':{'story':'An interesting story','story_quality':'researched'}},
+        {'id':'c','title':'Authored','research':{'edited_narration':'My own saved story'}},
+        {'id':'d','title':'Refreshing','research':{'story':'Earlier story','story_quality':'researched','status':'researching'}}])
+    assert [r['id'] for r in client.get('/api/workspace/notebook?status=ready').json()['rows']]==['b','c']
+    assert [r['id'] for r in client.get('/api/workspace/notebook?status=unfinished').json()['rows']]==['a','d']
+    assert client.get('/api/workspace/notebook?status=anything').status_code==422
+
+
+def test_source_information_distinguishes_release_and_retrieval(client,monkeypatch):
+    survey={'id':'example','name':'Example map','url':'https://example.invalid/hips','source_url':'https://example.invalid/source'}
+    monkeypatch.setattr(atlas,'SURVEYS',{'example':survey})
+    url=survey['url']+'/properties'
+    atlas_cache.put(atlas_cache.key('tile:'+url),b'hips_release_date = 2026-01-01\nhips_order = 11\nt_min = 55000\n','text/plain',{'created_at':'2026-11-26T12:00:00+00:00'})
+    def forbidden(*args,**kwargs):raise AssertionError('Read-only source details must not request the network')
+    monkeypatch.setattr(atlas,'fetch_tile',forbidden)
+    result=client.get('/api/workspace/surveys/example').json()
+    assert result['tile_release']=='2026-01-01'
+    assert result['last_checked']=='2026-11-26T12:00:00+00:00'
+    assert result['observation_start']=='55000' and result['cached'] and result['online']
+    assert client.get('/api/workspace/surveys/unknown').status_code==404
+    monkeypatch.setattr(atlas,'CACHED_ONLY',True)
+    assert client.post('/api/workspace/surveys/example/check').status_code==409

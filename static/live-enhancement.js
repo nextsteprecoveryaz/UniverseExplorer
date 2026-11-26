@@ -53,12 +53,13 @@ class ExploreEnhancement{
   tick(time){
     if(!this.engine||this.mode==='off')return;
     try{
-      const hidden=document.hidden||!this.active()||this.preview||this.original();
-      if(hidden){if(!this.suspended)this.invalidate();this.suspended=true;this.canvas.hidden=true;this.button.textContent=this.preview||this.original()?'Enhance: Original':'Enhance: Paused';this.queue();return;}
+      const gpuBusy=Boolean(globalThis.universeJobsState?.gpuBusy);
+      const hidden=document.hidden||!this.active()||this.preview||this.original()||gpuBusy;
+      if(hidden){if(!this.suspended)this.invalidate();this.suspended=true;this.canvas.hidden=true;this.button.textContent=this.preview||this.original()?'Enhance: Original':gpuBusy?'Enhance: GPU busy':'Enhance: Paused';if(gpuBusy)this.status('Live refinement paused while a local GPU job runs. It resumes automatically.');this.queue();return;}
       if(this.suspended){this.suspended=false;this.invalidate();}
       const key=this.key(),viewChanged=key!==this.viewKey;if(viewChanged){this.viewKey=key;this.invalidate();}
       // Aladin 3.8 exposes isRendering on WASM; older versions expose isStillActive.
-      const loading=Boolean(this.sky.isStillActive?.()||this.sky.view.wasm.isRendering?.());
+      const loading=globalThis.SkyReadiness?.busy(this.sky)??Boolean(this.sky.isStillActive?.()||this.sky.view.wasm.isRendering?.());
       if(loading){if(this.current)this.invalidate();this.lastMove=time;}
       if(time-this.lastDraw<16&&!viewChanged){this.queue();return;}
       this.lastDraw=time;

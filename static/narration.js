@@ -32,13 +32,18 @@ async function startTourNarration(replay=false){
   const provider=$('#tour-narration-provider').value,voice=$('#tour-narration-voice').value;
   let text=narrationFor(route.media[index],route.stops[index]);
   const research=typeof tourStoryNeeded==='function'&&tourStoryNeeded(route,index);
+  const savedGuide=route.stops[index]?.guide;
+  if(savedGuide&&!savedGuide.research_id&&!savedGuide.edited&&!['researched','authored'].includes(savedGuide.story_quality)){
+    n.error=true;narrationStatus('This older catalog guide needs a researched story before narration. Choose Prepare this tour. Its saved text and recordings are preserved; no API request was made.');
+    if(typeof pauseRoute==='function')pauseRoute('Review the older catalog guide before narration.');return;
+  }
   if(!text&&!research)return;
-  const survey=typeof tourSkySurvey==='function'?tourSkySurvey():'';
+  const survey=typeof tourSkySurvey==='function'?tourSkySurvey(route.stops[index]):'';
   const contextFor=()=>[route.id,route.revision,index,provider,voice,narrationFor(route.media[index],route.stops[index]),survey].join('|');
   const context=contextFor();
   if(n.context===context&&!replay){if(n.pending||n.error)return;if(provider!=='browser'&&n.audio?.src&&!n.audio.ended&&p.playing)await playNarrationAudio();return;}
   resetTourNarration();n.context=context;const serial=n.serial;
-  const current=()=>serial===n.serial&&routePlayer.route===route&&routePlayer.index===index&&narrationEnabled()&&(typeof tourSkySurvey!=='function'||tourSkySurvey()===survey);
+  const current=()=>serial===n.serial&&routePlayer.route===route&&routePlayer.index===index&&narrationEnabled()&&(typeof tourSkySurvey!=='function'||tourSkySurvey(route.stops[index])===survey);
   if(research){
     n.pending=true;narrationStatus('OpenAI is researching this object and writing its story… Saved stories are reused.');
     try{
@@ -56,8 +61,10 @@ async function startTourNarration(replay=false){
   n.pending=true;narrationStatus(provider==='windows'?'Preparing Windows narration on this PC…':'Checking saved '+narratorName()+' narration… New scripts are generated once.');
   try{
     const endpoint={windows:'/api/narration/local/clip',elevenlabs:'/api/narration/elevenlabs/clip',openai:'/api/narration/clip'}[provider];
-    const objectGuide=route.stops[index]?.guide?.research_id&&provider==='elevenlabs';
-    const clip=await jsonPost(objectGuide?'/api/object-research/clip':endpoint,objectGuide?route.stops[index].guide:provider==='openai'?{text,voice}:{text});if(!current())return;
+    const guide=route.stops[index]?.guide;
+    const pinned=provider==='elevenlabs'&&guide?.voice_id;
+    const objectGuide=pinned&&guide?.research_id&&!research;
+    const clip=await jsonPost(objectGuide?'/api/object-research/clip':pinned?'/api/tour-packages/clip':endpoint,objectGuide?guide:pinned?{text,voice_id:guide.voice_id}:provider==='openai'?{text,voice}:{text});if(!current())return;
     n.audio.src=clip.url;n.audio.load();n.pending=false;
     narrationStatus(clip.cached?'Saved '+narratorName()+' narration ready · no generation charge':narratorName()+' narration saved on this PC');
     if(p.playing||replay)await playNarrationAudio();

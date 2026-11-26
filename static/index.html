@@ -4,64 +4,71 @@
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Explore released Webb and Hubble imagery, switch real wavelength maps, and investigate with a local image and discovery lab.">
   <title>Universe Explorer — Your personal observatory</title>
-  <link rel="stylesheet" href="/styles.css?v=survey-fields-1">
-  <link rel="stylesheet" href="/notebook.css?v=1">
-  <link rel="stylesheet" href="/object-research.css?v=1">
-  <link rel="stylesheet" href="/object-videos.css?v=1">
-  <link rel="stylesheet" href="/destinations.css?v=1">
-  <link rel="stylesheet" href="/flight.css">
-  <link rel="stylesheet" href="/navigation.css?v=fullsky-2">
-  <link rel="stylesheet" href="/atlas.css">
-  <link rel="stylesheet" href="/research.css">
-  <link rel="stylesheet" href="/sdss.css?v=2">
-  <link rel="stylesheet" href="/map-panels.css?v=2">
-  <link rel="stylesheet" href="/telescope-live.css?v=3">
-  <link rel="stylesheet" href="/pixel-mapping.css?v=7">
-  <link rel="stylesheet" href="/image-lab-colors.css?v=1">
-  <link rel="stylesheet" href="/topaz-controls.css?v=1">
-  <link rel="stylesheet" href="/explore-pixel-mapping.css?v=1">
-  <link rel="stylesheet" href="/live-enhancement.css?v=1">
-  <link rel="stylesheet" href="/image-3d.css?v=1">
+  <link rel="stylesheet" href="/styles.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/notebook.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/object-research.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/object-videos.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/destinations.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/flight.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/navigation.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/atlas.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/research.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/sdss.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/map-panels.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/telescope-live.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/pixel-mapping.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/image-lab-colors.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/topaz-controls.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/explore-pixel-mapping.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/live-enhancement.css?v=workspace-2026-1">
+  <link rel="stylesheet" href="/image-3d.css?v=workspace-2026-1">
   <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js"}}</script>
-  <script type="module" src="/image-3d.js?v=4"></script>
+  <script type="module" src="/image-3d.js?v=workspace-2026-1"></script>
+  <script src="/sky-readiness.js?v=workspace-2026-1" defer></script>
   <script src="/vendor/aladin.js?v=3.9.3" charset="utf-8" defer></script>
-  <script src="/features.js?v=videos-1" defer></script>
-  <script src="/object-research.js?v=videos-1" defer></script>
-  <script src="/destinations.js?v=sdss-1" defer></script>
-  <script src="/object-videos.js?v=1" defer></script>
-  <script src="/journeys.js?v=fullsky-1" defer></script>
-  <script src="/photometry.js" defer></script>
-  <script src="/flight-math.js" defer></script>
-  <script src="/flight.js" defer></script>
-  <script src="/route-timeline.js" defer></script>
-  <script src="/tour-display.js?v=no-cutouts" defer></script>
-  <script src="/navigation.js?v=tour-stories-1" defer></script>
-  <script src="/tour-stories.js?v=1" defer></script>
-  <script src="/narration.js?v=object-research-1" defer></script>
-  <script src="/route-player.js?v=tour-stories-1" defer></script>
-  <script src="/atlas.js?v=no-cutouts" defer></script>
-  <script src="/comparison.js?v=2" defer></script>
-  <script src="/spatial-math.js" defer></script>
-  <script src="/stellar-flight.js" defer></script>
-  <script src="/research.js?v=no-cutouts" defer></script>
-  <script src="/sdss.js?v=fullsky-1" defer></script>
-  <script src="/map-panels.js?v=4" defer></script>
-  <script src="/pixel-mapping-math.js?v=4" defer></script>
-  <script src="/pixel-mapping.js?v=aladin-3.9.3" defer></script>
-  <script src="/explore-pixel-mapping.js?v=live-enhance-1" defer></script>
-  <script src="/live-enhancement-gpu.js?v=1" defer></script>
-  <script src="/live-enhancement.js?v=1" defer></script>
-  <script src="/image-lab-colors.js?v=1" defer></script>
-  <script src="/telescope-live.js?v=9" defer></script>
-  <script src="/local-gpu.js?v=1" defer></script>
-  <script src="/notebook.js?v=elevenlabs-1" defer></script>
-  <script src="/app.js?v=rubin-2026-1" defer></script>
+  <script src="/features.js?v=workspace-2026-1" defer></script>
+  <script src="/object-research.js?v=workspace-2026-1" defer></script>
+  <script src="/destinations.js?v=workspace-2026-1" defer></script>
+  <script src="/object-videos.js?v=workspace-2026-1" defer></script>
+  <script src="/journeys.js?v=workspace-2026-1" defer></script>
+  <script src="/photometry.js?v=workspace-2026-1" defer></script>
+  <script src="/flight-math.js?v=workspace-2026-1" defer></script>
+  <script src="/flight.js?v=workspace-2026-1" defer></script>
+  <script src="/route-timeline.js?v=workspace-2026-1" defer></script>
+  <script src="/tour-display.js?v=workspace-2026-1" defer></script>
+  <script src="/navigation.js?v=workspace-2026-1" defer></script>
+  <script src="/tour-stories.js?v=workspace-2026-1" defer></script>
+  <script src="/narration.js?v=workspace-2026-1" defer></script>
+  <script src="/route-player.js?v=workspace-2026-1" defer></script>
+  <script src="/atlas.js?v=workspace-2026-1" defer></script>
+  <script src="/comparison.js?v=workspace-2026-1" defer></script>
+  <script src="/spatial-math.js?v=workspace-2026-1" defer></script>
+  <script src="/stellar-flight.js?v=workspace-2026-1" defer></script>
+  <script src="/research.js?v=workspace-2026-1" defer></script>
+  <script src="/sdss.js?v=workspace-2026-1" defer></script>
+  <script src="/map-panels.js?v=workspace-2026-1" defer></script>
+  <script src="/pixel-mapping-math.js?v=workspace-2026-1" defer></script>
+  <script src="/pixel-mapping.js?v=workspace-2026-1" defer></script>
+  <script src="/explore-pixel-mapping.js?v=workspace-2026-1" defer></script>
+  <script src="/live-enhancement-gpu.js?v=workspace-2026-1" defer></script>
+  <script src="/live-enhancement.js?v=workspace-2026-1" defer></script>
+  <script src="/image-lab-colors.js?v=workspace-2026-1" defer></script>
+  <script src="/telescope-live.js?v=workspace-2026-1" defer></script>
+  <script src="/local-gpu.js?v=workspace-2026-1" defer></script>
+  <script src="/notebook.js?v=workspace-2026-1" defer></script>
+  <link rel="stylesheet" href="/workspace-ui.css?v=workspace-2026-1">
+  <script src="/workspace-ui.js?v=workspace-2026-1" defer></script>
+  <script src="/library.js?v=workspace-2026-1" defer></script>
+  <script src="/processing-input.js?v=workspace-2026-1" defer></script>
+  <script src="/jobs.js?v=workspace-2026-1" defer></script>
+  <script src="/tour-preparation.js?v=workspace-2026-1" defer></script>
+  <script src="/app.js?v=workspace-2026-1" defer></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Universe Explorer home"><span class="brand-symbol">✳</span><span>UNIVERSE<span class="brand-light">EXPLORER</span></span></a>
     <form id="search-form" class="search"><span aria-hidden="true">⌕</span><input id="search-input" aria-label="Search the sky" placeholder="Where do you want to go?  Try M31 or 83.82, -5.39" autocomplete="off"><kbd>↵</kbd></form>
-    <button id="update-images" class="button update-images" title="Refresh all public image records since 2022 and the NASA Webb Flickr collections">↻ Update images</button>
+    <button id="update-images" class="button update-images" title="Update telescope catalogs or check the selected map source">↻ Updates</button>
     <div id="recording-chip" class="recording-chip" hidden><span id="recording-status">Recording</span><button id="recording-toggle" class="text-button" aria-label="Pause or resume recording">Ⅱ</button><button id="recording-stop" class="text-button">Stop & save</button><button id="recording-rescue" class="text-button" title="Download the recording, including samples not yet saved">↓ Backup</button></div>
     <span class="local-badge"><i></i> LOCAL OBSERVATORY</span>
     <button id="about-button" class="icon-button" aria-label="About this observatory">?</button>
@@ -137,12 +144,12 @@
         <p id="destination-description">Drag to move across the sky. Scroll to zoom into any region. Turn on Object map for guide markers and catalog information as you move closer.</p>
         <div class="intro-actions"><button id="find-observations" class="button primary">Explore observations <span>↗</span></button><button id="save-field" class="button ghost">+ Save field</button></div>
       </div>
-      <div class="destination-dock"><div class="dock-title"><div class="destination-heading"><span class="overline">OPTIONAL DESTINATION SHORTCUTS</span><span id="destination-count">100 · DSS2</span></div><div class="destination-controls"><input id="destination-search" type="search" placeholder="Find a destination…" aria-label="Find a destination"><select id="destination-category" aria-label="Destination category"></select><label title="On first visit, OpenAI researches the story and ElevenLabs records it using your API credits. Saved stories and audio are reused."><input id="destination-auto-narrate" type="checkbox" checked>Narrate visits</label><button id="destinations-previous" class="icon-button" aria-label="Previous destinations" aria-controls="destinations">‹</button><button id="destinations-next" class="icon-button" aria-label="Next destinations" aria-controls="destinations">›</button></div></div><div id="destinations" class="destinations" role="region" aria-label="Scrollable destination shortcuts"></div><p id="destination-status" role="status">Scroll for 100 destinations · first visit creates a story and narration; saved visits replay locally.</p></div>
+      <div class="destination-dock"><div class="dock-title"><div class="destination-heading"><span class="overline">OPTIONAL DESTINATION SHORTCUTS</span><span id="destination-count">100 · DSS2</span></div><div class="destination-controls"><input id="destination-search" type="search" placeholder="Find a destination…" aria-label="Find a destination"><select id="destination-scope" aria-label="Destination collection"><option value="current">Current survey</option><option value="all">All destinations · switches to DSS2</option></select><select id="destination-category" aria-label="Destination category"></select><label title="On first visit, OpenAI researches the story and ElevenLabs records it using your API credits. Saved stories and audio are reused."><input id="destination-auto-narrate" type="checkbox" checked>Narrate visits</label><button id="destinations-previous" class="icon-button" aria-label="Previous destinations" aria-controls="destinations">‹</button><button id="destinations-next" class="icon-button" aria-label="Next destinations" aria-controls="destinations">›</button></div></div><div id="destinations" class="destinations" role="region" aria-label="Scrollable destination shortcuts"></div><p id="destination-status" role="status">Scroll for 100 destinations · first visit creates a story and narration; saved visits replay locally.</p></div>
       <div class="coordinate-bar"><span id="coordinates">RA 0.00000° &nbsp; DEC 0.00000°</span><span id="fov-readout">FIELD 360°</span><span id="sky-credit">Visible sky · DSS2 · CDS Aladin / HiPS</span></div>
     </section>
     <section id="routes-page" class="page workspace-page">
-      <div class="page-heading"><div><div class="overline">FOLLOW YOUR CURIOSITY</div><h1>Tours & routes<span>.</span></h1><p>Guided sky journeys. One continuous survey through every stop.</p></div><div class="flex"><button id="record-flight" class="button">● Record a flight</button><button id="new-route" class="button primary">+ New route</button></div></div>
-      <section class="tour-sky-controls" aria-label="Tour sky settings"><label>Sky survey for all tours<select data-tour-sky aria-label="Sky survey for all tours"></select></label><p>One sky layer for the whole journey. Visible and near-infrared retain stars and galaxies; H-alpha and dust show broader emission. Narration and source links accompany the map.</p></section>
+      <div class="page-heading"><div><div class="overline">FOLLOW YOUR CURIOSITY</div><h1>Tours & routes<span>.</span></h1><p>Guided sky journeys with saved views, researched stories, and reusable narration.</p></div><div class="flex"><button id="record-flight" class="button">● Record a flight</button><button id="new-route" class="button primary">+ New route</button></div></div>
+      <section class="tour-sky-controls" aria-label="Tour sky settings"><label>Tour imagery<select data-tour-sky aria-label="Tour imagery"></select></label><p>Use each stop’s saved survey, or choose one continuous sky layer for the whole journey. Saved research and narration accompany either view.</p></section>
       <section id="notebook-tour-builder" aria-labelledby="notebook-tour-heading"><div class="overline">YOUR DISCOVERIES, YOUR JOURNEY</div><h2 id="notebook-tour-heading">Build a tour from Notebook</h2><p>Select saved locations, arrange the stops, and hear their researched stories while you travel. Each tour keeps a copy of the stories and source links.</p><div class="notebook-tour-fields"><label>Tour title<input id="notebook-tour-title" value="My discovery tour" maxlength="200" required></label><label>Narration<select id="notebook-tour-voice"><option value="elevenlabs">ElevenLabs · generate once, replay locally</option><option value="windows">Windows voice · local, no API key</option><option value="browser">Browser voice · no API key</option><option value="openai">OpenAI voice · uses your API account</option></select></label></div><div class="notebook-tour-columns"><div><button id="notebook-tour-refresh" class="text-button">Refresh notebook items</button><div id="notebook-tour-entries"></div></div><div><div class="overline">STOP ORDER</div><ol id="notebook-tour-order"></ol></div></div><p id="notebook-tour-count" class="small muted">No entries selected</p><p class="small muted">ElevenLabs is the default for all tours. Each new script is generated on first playback and saved on this PC. Replays and the same story in other tours reuse the saved audio. Changing the script or voice requires new audio. Unresolved identities stay labeled in the guide.</p><button id="notebook-elevenlabs-connect" class="text-button">ElevenLabs connection &amp; saved audio</button><div class="notebook-tour-actions"><button id="notebook-tour-create" class="button" disabled>Create saved tour</button><button id="notebook-tour-play" class="button primary" disabled>Create &amp; play narrated tour</button></div></section>
       <section id="cefca-tour-section" class="cefca-tour-section" aria-labelledby="cefca-tour-heading" hidden><div class="cefca-collection-heading"><div><div class="overline">JAVALAMBRE OBSERVATORY</div><h2 id="cefca-tour-heading">Explore with CEFCA</h2></div><a href="https://www.cefca.es/outreach/images_tours" target="_blank" rel="noopener">CEFCA tour collection ↗</a></div><div id="cefca-guided-tours"></div></section>
       <div id="guided-tours" class="guided-tours"><p class="small muted">Loading guided image journeys…</p></div>

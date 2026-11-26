@@ -216,6 +216,11 @@ class PixelMappingController {
   async capturePNG({creditFooter=true}={}) {
     const generation=this.generation,view=this.viewGeneration,edits=this.editGeneration;
     const assertCurrent=()=>{if(generation!==this.generation||view!==this.viewGeneration||edits!==this.editGeneration)throw Error('The view changed while saving. Save again when the map is still.');};
+      if(globalThis.SkyReadiness){
+        const readiness=await SkyReadiness.wait(this.sky,{timeout:15000});
+        assertCurrent();
+        if(!readiness.ready)throw Error('Survey tiles are still loading. Let this view sharpen, then save again.');
+      }
       if(!this.apply())throw Error('Wait for the survey display to finish loading, then save again.');
       // Allow native cuts/colormap changes to reach the renderer before its own capture.
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));

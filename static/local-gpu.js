@@ -51,6 +51,7 @@ async function watchLocalGPU(id){
 async function runLocalGPUEnhancement(){
   if(enhancementRunning||!state.image)return;
   if(!localGPU.runtime?.ready)throw Error('Run Setup-GPU.cmd, then refresh GPU status.');
+  if(typeof ensureProcessingInput==='function')await ensureProcessingInput();
   const id=state.image.id,settings=localGPUSettings();
   if(state.image.width*state.image.height*settings.scale**2>64000000)throw Error('Output exceeds 64 megapixels. Choose 2× or crop the original.');
   enhancementRunning=true;$('#enhancement-provider').disabled=true;$('#enhance-button').disabled=true;updateEnhancementControls();

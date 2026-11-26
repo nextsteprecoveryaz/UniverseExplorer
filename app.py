@@ -41,6 +41,10 @@ import local_narration
 import elevenlabs_narration
 import tour_stories
 import object_research
+import workspace
+import processing_inputs
+import jobs
+import tour_packages
 
 ROOT=Path(__file__).parent
 DATA=ROOT/'data'
@@ -48,6 +52,8 @@ DATA.mkdir(exist_ok=True)
 @asynccontextmanager
 async def lifespan(application):
     yield
+    await tour_packages.shutdown()
+    await jobs.shutdown()
     image_3d.cancel_active_jobs()
     gpu_enhancement.shutdown()
 
@@ -65,6 +71,10 @@ app.include_router(local_narration.router)
 app.include_router(elevenlabs_narration.router)
 app.include_router(tour_stories.router)
 app.include_router(object_research.router)
+app.include_router(workspace.router)
+app.include_router(processing_inputs.router)
+app.include_router(jobs.router)
+app.include_router(tour_packages.router)
 app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost','testserver'])
 HEAVY=asyncio.Semaphore(1)
 CLOUD_BUSY=asyncio.Lock()
@@ -354,13 +364,9 @@ async def import_product(body:ImportProduct):
 def image_meta(image_id:str): return science.metadata(image_id)
 
 @app.get('/api/images')
-def image_library():
-    paths=sorted([p for p in science.IMAGES.glob('*.json') if re.fullmatch(r'[0-9a-f]{32}',p.stem)],key=lambda p:p.stat().st_mtime,reverse=True)
-    rows=[]
-    for p in paths[:100]:
-        try: rows.append(json.loads(p.read_text(encoding='utf-8')))
-        except (ValueError,OSError): continue
-    return {'rows':rows,'limit':100}
+def image_library(page:int=Query(default=1,ge=1),page_size:int=Query(default=24,ge=1,le=100),q:str=Query(default='',max_length=200),favorite:bool=False,tag:str=Query(default='',max_length=60),sort:Literal['newest','name']='newest'):
+    import processing_inputs
+    return processing_inputs.library(page,page_size,q,favorite,tag,sort)
 
 @app.get('/api/images/{image_id}/preview')
 def preview(image_id:str,stretch:Literal['asinh','linear','log']='asinh'):

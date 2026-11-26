@@ -17,7 +17,7 @@ async function refreshImageStatus(){
   if(results[1].status==='fulfilled')journeys.galleryStatus=results[1].value;
   const r=journeys.recentStatus,g=journeys.galleryStatus;if(!r||!g)return;
   const running=r.job.state==='running'||g.job.state==='running';
-  $('#update-images').disabled=running;$('#update-images').textContent=running?'↻ Updating images…':'↻ Update images';
+  $('#update-images').disabled=running;$('#update-images').textContent=running?'↻ Updates · running':'↻ Updates';
   $('#image-index-summary').textContent=`${fmt(r.total,0)} archive records · ${fmt(g.mapped,0)} located NASA images`;
   const rt=`MAST: ${jobText(r)}`,gt=`Flickr: ${jobText(g)}`;
   $('#image-update-status').textContent=running?[r.job.state==='running'?rt:'',g.job.state==='running'?gt:''].filter(Boolean).join(' · '):r.job.state==='failed'||g.job.state==='failed'?'Update needs attention. Open Image journeys for details.':r.complete?'Observed since 2022 · refreshed '+date(r.complete.completed_at):'Use Update images to build your collections.';
@@ -26,7 +26,7 @@ async function refreshImageStatus(){
   if(count!==journeys.lastCount){journeys.lastCount=count;loadGalleryMarkers().catch(()=>{});refreshImageMap().catch(()=>{});}
 }
 async function updateImageCollections(){
-  $('#update-images').disabled=true;$('#update-images').textContent='↻ Starting updates…';
+  $('#update-images').disabled=true;$('#update-images').textContent='↻ Updates · starting…';
   const results=await Promise.allSettled([api('/api/recent/update',{method:'POST'}),api('/api/gallery/update',{method:'POST'})]);
   for(const r of results)if(r.status==='rejected')failure(r.reason);
   await refreshImageStatus();
