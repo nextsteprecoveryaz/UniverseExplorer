@@ -79,13 +79,19 @@ function skyMapSurveys(){return state.config.surveys.filter(s=>!HIDDEN_MAP_SURVE
 function renderSurveyFields(survey){
   const root=$('#survey-fields'),buttons=$('#survey-field-buttons');
   if(!root||!buttons)return;
-  const fields=survey.explore_fields||[];
-  buttons.replaceChildren();root.hidden=!fields.length;
+  const fields=survey.explore_fields||[],links=survey.explore_links||[];
+  buttons.replaceChildren();root.hidden=!fields.length&&!links.length;
   for(const field of fields){
     const button=document.createElement('button');
     button.type='button';button.className='button';button.textContent=field.name;
     button.onclick=()=>flyTo({...field,survey:survey.id});
     buttons.append(button);
+  }
+  for(const item of links){
+    const link=document.createElement('a');
+    link.className='button';link.textContent=item.name;link.href=item.url;
+    link.target='_blank';link.rel='noopener noreferrer';link.title=item.description||item.name;
+    buttons.append(link);
   }
 }
 function chooseSurvey(id){

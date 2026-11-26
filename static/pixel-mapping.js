@@ -168,7 +168,7 @@ class PixelMappingController {
     return {schema:'universe-explorer-pixel-mapping-v1',created_at:new Date().toISOString(),
       survey:{id:this.key,...info},view:{ra_deg:center[0],dec_deg:center[1],fov_deg:fov[0],coordinate_frame:'ICRS'},
       original_preview:this.original,display:PixelMappingMath.normalize(this.original?PixelMappingMath.defaults():this.settings),
-      saved_adjustments:PixelMappingMath.normalize(this.settings),renderer:'CDS Aladin Lite 3.8.2',
+      saved_adjustments:PixelMappingMath.normalize(this.settings),renderer:'CDS Aladin Lite 3.9.3',
       color_intensity_model:'rgb-channel-gains-v1',
       native_intensity_range:this.nativeRange(),tile_format:this.layer?.imgFormat||this.layer?.colorCfg?.imgFormat||'raster',
       image_layers:this.imageLayers(),

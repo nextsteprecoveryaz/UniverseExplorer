@@ -271,7 +271,7 @@ def remove_pack(ident:str):
 
 def tile_path(path):
     if path in ('properties','Moc.fits','metadata.xml','preview.jpg'):return True
-    return bool(re.fullmatch(r'Norder(?:[0-9]|[12][0-9])/(?:Allsky\.(?:jpg|png|fits)|Dir\d{1,18}/Npix\d{1,18}\.(?:jpg|png|fits|webp))',path))
+    return bool(re.fullmatch(r'Norder(?:[0-9]|[12][0-9])/(?:Allsky\.(?:jpg|png|fits|webp)|Dir\d{1,18}/Npix\d{1,18}\.(?:jpg|png|fits|webp))',path))
 
 def rewrite_survey_properties(survey_id,raw):
     value=raw.decode('utf-8')
