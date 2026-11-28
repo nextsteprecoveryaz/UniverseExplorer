@@ -57,7 +57,7 @@ async function viewerHarness() {
   const three = await THREE;
   const context2d = {fillRect() {}, strokeRect() {}, fillText() {}};
   const document = {hidden: false, createElement: () => ({getContext: () => context2d})};
-  const {prototype} = harness({THREE: three, document});
+  const {prototype, context} = harness({THREE: three, document});
   const model = new three.Mesh(new three.BoxGeometry(20, 10, 4), new three.MeshBasicMaterial());
   model.position.set(3, 2, 1); model.rotation.set(.1, .2, .3);
   const scene = new three.Scene(); scene.add(model);
@@ -68,7 +68,7 @@ async function viewerHarness() {
   const elements = new Map(); const el = selector => { if (!elements.has(selector)) elements.set(selector, {}); return elements.get(selector); };
   const viewer = Object.assign(Object.create(prototype), {renderer, camera, scene, model, controls: {enabled: true}, asset: {mode: 'trellis'}, visible: true, el,
     startRendering() {}, resize() {}, updateVRControls() {}, vr: {end: async () => {}}});
-  return {viewer, three, renderer, model, camera, scene, controllers, grips};
+  return {viewer, three, renderer, model, camera, scene, controllers, grips, document, context};
 }
 test('VR presents a metre-scale model from tracked head pose and exactly restores desktop transforms', async () => {
   const {viewer, three, model, camera, scene} = await viewerHarness(); const session = new Session();
@@ -110,4 +110,72 @@ test('VR disposal waits for session shutdown and cannot dispose a reopened viewe
   viewer.disposeViewer(); assert.equal(calls.includes('old dispose'), false);
   viewer.renderer = {dispose: () => calls.push('new dispose')}; ended(); await tick();
   assert.ok(calls.indexOf('old dispose') > calls.indexOf('end')); assert.equal(calls.includes('new dispose'), false);
+});
+
+// Use the bundled renderer's actual scheduler: setAnimationLoop starts window
+// RAF, and its sessionstart listener stops it in favor of the headset's RAF.
+const threeSource = fs.readFileSync(path.join(__dirname, '../static/vendor/three/three.module.js'), 'utf8');
+const animationSource = threeSource.slice(threeSource.indexOf('function WebGLAnimation()'), threeSource.indexOf('function WebGLAttributes('));
+const loopStart = threeSource.lastIndexOf('let onAnimationFrameCallback = null;');
+const rendererLoopSource = threeSource.slice(loopStart, threeSource.indexOf('// Rendering', loopStart));
+function frameQueue() {
+  const pending = new Map(); let serial = 0;
+  return {pending, requestAnimationFrame(callback) { const id = ++serial; pending.set(id, callback); return id; },
+    cancelAnimationFrame(id) { pending.delete(id); },
+    flush(time, frame) { const rows = [...pending]; pending.clear(); for (const [, callback] of rows) callback(time, frame); }};
+}
+function bundledScheduler(h) {
+  const desktop = frameQueue(), headset = frameQueue(), events = new Map(), xr = h.renderer.xr;
+  let callback, renders = 0;
+  xr.addEventListener = (name, fn) => { if (!events.has(name)) events.set(name, []); events.get(name).push(fn); };
+  const dispatch = name => { for (const fn of events.get(name) || []) fn(); };
+  xr.setAnimationLoop = value => { callback = value; };
+  h.context.self = desktop; h.context.xr = xr;
+  vm.runInContext(animationSource, h.context);
+  const animation = vm.runInContext('new WebGLAnimation()', h.context);
+  animation.setContext(headset); animation.setAnimationLoop((time, frame) => callback?.(time, frame));
+  vm.runInContext('(function(){' + rendererLoopSource + '})', h.context).call(h.renderer);
+  xr.setSession = async session => {
+    session.addEventListener('end', () => { animation.stop(); xr.isPresenting = false; dispatch('sessionend'); });
+    xr.isPresenting = true; animation.start(); dispatch('sessionstart');
+  };
+  h.renderer.render = () => { renders++; };
+  h.viewer.controls.update = () => {};
+  h.viewer.jobs = {setContext() {}};
+  delete h.viewer.startRendering;
+  return {desktop, headset, renders: () => renders};
+}
+test('hidden pending permission keeps the render callback installed until XR takes ownership', async () => {
+  const h = await viewerHarness(), scheduler = bundledScheduler(h), session = new Session();
+  h.viewer.vr.pending = Promise.resolve(); h.viewer.startRendering();
+  assert.equal(scheduler.desktop.pending.size, 1);
+  h.document.hidden = true; h.viewer.onVisibilityChange();
+  assert.equal(h.viewer.rendering, true); assert.equal(scheduler.desktop.pending.size, 1);
+  scheduler.desktop.flush(10); // A queued desktop frame during native permission.
+  assert.equal(h.viewer.rendering, true);
+  h.viewer.vr.session = session;
+  await h.viewer.prepareVR(session, () => true);
+  assert.equal(scheduler.desktop.pending.size, 0); assert.equal(scheduler.headset.pending.size, 1);
+  h.document.hidden = false; h.viewer.onVisibilityChange();
+  h.document.hidden = true; h.viewer.onVisibilityChange();
+  assert.equal(scheduler.desktop.pending.size, 0, 'visibility never reinstalls window RAF during XR');
+  await session.end(); h.viewer.vr.session = null; h.viewer.vr.pending = null;
+  h.viewer.finishVR(session); h.viewer.onVisibilityChange();
+  assert.equal(scheduler.desktop.pending.size, 0); assert.equal(scheduler.headset.pending.size, 0);
+});
+test('a previously stopped desktop loop is installed before sessionstart, never after it', async () => {
+  const h = await viewerHarness(), scheduler = bundledScheduler(h), session = new Session();
+  h.document.hidden = true; h.viewer.vr.session = session; h.viewer.rendering = false;
+  await h.viewer.prepareVR(session, () => true);
+  assert.equal(h.viewer.rendering, true);
+  assert.equal(scheduler.desktop.pending.size, 0, 'sessionstart owns the handoff from window to headset RAF');
+  assert.equal(scheduler.headset.pending.size, 1);
+  scheduler.headset.flush(20, {getViewerPose: () => ({transform: {position: {x: 0, y: 1.6, z: 0}, orientation: {x: 0, y: 0, z: 0, w: 1}}})});
+  assert.equal(scheduler.renders(), 1); assert.equal(scheduler.desktop.pending.size, 0);
+  // Even an unexpected visibility/resume caller cannot start a second owner.
+  h.viewer.rendering = false; h.viewer.startRendering();
+  assert.equal(scheduler.desktop.pending.size, 0);
+  await session.end(); h.viewer.vr.session = null; h.document.hidden = false;
+  h.viewer.finishVR(session); assert.equal(scheduler.desktop.pending.size, 1); assert.equal(scheduler.headset.pending.size, 0);
+  h.viewer.stopRendering();
 });

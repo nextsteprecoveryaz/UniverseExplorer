@@ -32,9 +32,21 @@ Object cards, Notebook, destinations, and tours reuse checked object identities 
 
 ## Quest and PC VR
 
-Choose **Explore → VR observatory ↗**, or open **http://127.0.0.1:8765/vr** in a browser on this PC. The separate VR workspace preserves the desktop explorer. Its connection check enables **Enter VR** only when the browser reports an available immersive headset. Connect your Quest through Meta Quest Link (USB Link or Air Link), then open **Quick controls → Link** inside the headset, select your PC, and choose **Launch**. Set the active OpenXR runtime in the Link PC settings, then use a desktop browser with immersive WebXR support. The Quest's standalone browser cannot reach this PC-only localhost address; this release does not open a LAN listener or change firewall settings.
+Choose **Explore → VR observatory ↗**, or open **http://127.0.0.1:8765/vr** in a browser on this PC. The separate VR workspace preserves the desktop explorer. Its connection check enables **Enter VR** when the browser reports an available immersive headset.
+
+On Windows, **Launch-VR.cmd** starts the local app, starts SteamVR if it is your selected OpenXR runtime, and opens the observatory in Microsoft Edge when installed. Connect Link in the headset, then choose **Enter VR**. After updating this checkout, run **Setup.cmd** to install the pinned viewer compatibility patch.
+
+The physically tested setup uses **Quest through Link, with SteamVR as the active OpenXR runtime**:
+
+1. Start Meta Quest Link on the PC and connect by USB Link or Air Link. Inside the headset, open **Quick controls → Link**, select the PC, and choose **Launch**.
+2. Start SteamVR and confirm that it sees the headset and controllers. Keep **SteamVR** selected as the active OpenXR runtime for this setup.
+3. Open the app in a WebXR-capable browser on the PC, select **Enter VR**, and accept any headset/browser prompts.
+
+The Quest's standalone browser cannot reach this PC-only localhost address; this release does not open a LAN listener or change firewall settings.
 
 Headset detection refreshes when you return to the tab or the browser reports a device change. **Starting VR…** means a native session request is still pending; the page shows additional guidance after ten seconds and prevents duplicate requests. Keep the tab open and check the headset for Link or permission prompts. A floating desktop window alone does not confirm that Link's PC VR session is active.
+
+Both VR viewers select the standard **XRWebGLLayer** compatibility path through a scoped `renderer.xr.preferWebGLLayer` option in the bundled Three.js renderer. This resolved the full observatory's freeze in the tested SteamVR session. Setup applies the compatibility patch to the pinned vendor build; the default renderer behavior is retained elsewhere. The app does not change browser flags, global WebXR APIs, or the active OpenXR runtime.
 
 The observatory provides a surrounding celestial sky and a magnified telescope window. Six TAN fields are inverse-projected using Aladin's actual pixel-to-sky coordinates, including the poles; the sky is not a flat screenshot stretched into a panorama. A selected field uses a 1024-pixel detail texture. **Balanced**, **PC quality · RTX 5090**, and **Light** profiles set resolution before a session. XR frame timing adjusts supported foveation. Resolution remains limited by survey coverage and source imagery. Missing fields stay dark; no science-cutout or hips2fits overlay is requested.
 
@@ -46,7 +58,7 @@ VR reads existing object stories, frozen tour scripts, citations, and saved Elev
 
 Existing saved models also have **Enter VR** inside **Image Lab → Create 3D**. Grip a controller to carry/rotate the model; floating controls turn, recenter, or exit. Model scale is chosen for viewing, and generated geometry/image relief remains explicitly illustrative. Leaving VR restores the desktop camera and model transforms. New model generation remains a separate action.
 
-Validation includes browser preview, saved-content playback, automated XR lifecycle tests, and Meta IWER headset emulation. Physical Quest tracking, display quality, and comfort still require a test on the user's headset. Setup references: [Meta Link requirements](https://www.meta.com/help/quest/140991407990979/), [WebXR overview](https://developers.meta.com/vr/documentation/web/webxr-overview/).
+Validation includes browser preview, saved-content playback, automated XR lifecycle and frame-scheduling tests, and Meta IWER headset emulation. A physical headset test confirmed the observatory sky display through Link and SteamVR. It did not exhaustively validate every controller, tour, or 3D model interaction. Setup references: [Meta Link requirements](https://www.meta.com/help/quest/140991407990979/), [WebXR overview](https://developers.meta.com/vr/documentation/web/webxr-overview/).
 
 ## Telescope Live map
 

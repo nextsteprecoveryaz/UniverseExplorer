@@ -6,11 +6,14 @@ const $=id=>document.getElementById(id),quality={light:{size:384,scale:.7},balan
 async function get(path){const response=await fetch(path,{signal:AbortSignal.timeout(90000)});if(!response.ok){let d=await response.json().catch(()=>({}));throw Error(d.detail||'The local observatory could not load this item.');}return response.json();}
 const status=text=>{$('view-status').textContent=text;};
 const error=e=>{if(e.name==='AbortError')return;status(e.message||String(e));console.error(e);};
-const app={config:null,stops:[],index:0,stop:null,mode:'sky',survey:null,serial:0,labels:false,window:true,page:0,story:[],session:null,disposed:false,transition:false,stars:[],selectedStar:null,autoTimer:null,audioGeneration:0};
+const app={config:null,stops:[],index:0,stop:null,mode:'sky',survey:null,serial:0,labels:false,window:true,page:0,story:[],session:null,xrFrames:0,disposed:false,transition:false,stars:[],selectedStar:null,autoTimer:null,audioGeneration:0};
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(65,1,.03,500),rig=new THREE.Group();
 camera.position.set(0,1.6,0);rig.add(camera);scene.add(rig);
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setClearColor(0x03080e);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NoToneMapping;renderer.xr.enabled=true;
+// Use the standard XR framebuffer: projection layers can stall PC headset
+// presentation before the first frame on some browser/OpenXR combinations.
+renderer.xr.preferWebGLLayer=true;
 renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));$('vr-canvas').append(renderer.domElement);renderer.domElement.tabIndex=0;renderer.domElement.setAttribute('aria-label','VR observatory preview. Drag to look around.');
 const sky=new VRSky({THREE,host:$('vr-capture-host'),resolution:640,onStatus:message=>{status(message);drawPanel();},onDetail:detail=>{imageMaterial.map=detail?.texture||null;imageMaterial.color.set(detail?0xffffff:0x0a1820);imageMaterial.needsUpdate=true;}});
 scene.add(sky.group);
@@ -197,14 +200,27 @@ async function enterVR(){
     if(app.disposed){await session.end();return;}
     renderer.xr.setReferenceSpaceType(floor?'local-floor':'local');renderer.xr.setFramebufferScaleFactor(quality[$('vr-quality').value].scale);
     const desktopPose={camera:camera.position.clone(),rotation:camera.quaternion.clone(),position:rig.position.clone(),rigRotation:rig.quaternion.clone()};
-    app.session=session;if(!floor)rig.position.y+=1.6;turnArmed=false;zoomArmed=false;
-    session.addEventListener('end',()=>{if(app.session!==session)return;app.session=null;pauseAudio();queueMicrotask(()=>{if(app.disposed)return;camera.position.copy(desktopPose.camera);camera.quaternion.copy(desktopPose.rotation);rig.position.copy(desktopPose.position);rig.quaternion.copy(desktopPose.rigRotation);resize();anchorUI();showXRConnection('VR session ended. Choose Enter VR to connect again.');drawPanel();});});
+    app.session=session;app.xrFrames=0;if(!floor)rig.position.y+=1.6;turnArmed=false;zoomArmed=false;
+    session.addEventListener('end',()=>{if(app.session!==session)return;app.session=null;pauseAudio();queueMicrotask(()=>{if(app.disposed)return;camera.position.copy(desktopPose.camera);camera.quaternion.copy(desktopPose.rotation);rig.position.copy(desktopPose.position);rig.quaternion.copy(desktopPose.rigRotation);resize();anchorUI();updateVRVisibility();showXRConnection('VR session ended. Choose Enter VR to connect again.');drawPanel();});});
     session.addEventListener('visibilitychange',()=>{if(session.visibilityState!=='visible')pauseAudio();});
-    await renderer.xr.setSession(session);if(app.disposed){await session.end();return;}if(app.session!==session)return;renderer.xr.setFoveation(.4);renderer.setAnimationLoop(frame);setTimeout(()=>{if(app.session!==session||app.disposed)return;if(app.mode==='stars')placeHeadAt(starsGroup.position);anchorUI();},250);$('vr-setup').open=false;xrConnection.supported=true;showXRConnection('VR connected. Use Exit VR to return to the desktop preview.');drawPanel();
+    // Three stops its desktop RAF on sessionstart. Set the callback before that
+    // handoff: setting it afterward starts a second desktop loop during XR.
+    renderer.setAnimationLoop(frame);
+    await renderer.xr.setSession(session);if(app.disposed){await session.end();return;}if(app.session!==session)return;renderer.xr.setFoveation(.4);setTimeout(()=>{if(app.session!==session||app.disposed)return;if(app.mode==='stars')placeHeadAt(starsGroup.position);anchorUI();},250);$('vr-setup').open=false;xrConnection.supported=true;showXRConnection('VR connected. Use Exit VR to return to the desktop preview.');drawPanel();
   }catch(e){if(session)await session.end().catch(()=>{});app.session=null;if(!app.disposed){showXRConnection('VR session could not start: '+e.message+'. Check Quest Link, then choose Enter VR to try again.');error(new Error('VR session could not start: '+e.message));}}
-  finally{clearTimeout(xrConnection.slowTimer);xrConnection.slowTimer=null;xrConnection.pending=false;showXRConnection();}
+  finally{clearTimeout(xrConnection.slowTimer);xrConnection.slowTimer=null;xrConnection.pending=false;updateVRVisibility();showXRConnection();}
 }
-function frame(time){
+function updateVRVisibility(){
+  if(app.disposed)return;
+  if(document.hidden)pauseAudio();
+  // Keep the callback installed through native startup and let the XR session
+  // own frame scheduling, even if the desktop tab becomes visible again.
+  if(xrConnection.pending||app.session||renderer.xr.isPresenting)return;
+  previousFrame=0;renderer.setAnimationLoop(document.hidden?null:frame);
+}
+function frame(time,xrFrame){
+  if(renderer.xr.isPresenting&&!xrFrame)return;
+  if(xrFrame)app.xrFrames++;
   if(app.disposed||document.hidden&&!renderer.xr.isPresenting)return;advanceFade();syncPose();const dt=previousFrame?(time-previousFrame)/1000:0;previousFrame=time;
   const pos=activeCamera().getWorldPosition(new THREE.Vector3());sky.group.position.copy(pos);markers.position.copy(pos);fade.position.copy(pos);
   if(app.session){handleSticks();for(const {controller,line} of controls){const hit=intersect(controllerRay(controller));line.scale.z=Math.min(8,hit?.distance||8);line.material.color.set(hit?0xffffff:0x95e3cf);}const sample=budget.sample(dt);if(sample){renderer.xr.setFoveation(sample.foveation);$('performance').textContent=`${sample.fps} frames/s · adaptive foveation ${Math.round(sample.foveation*100)}%`;}}
@@ -215,7 +231,7 @@ renderer.domElement.addEventListener('pointermove',e=>{if(!drag||app.session)ret
 renderer.domElement.addEventListener('pointerup',e=>{if(!drag)return;const click=drag.moved<5;drag=null;if(click){const b=renderer.domElement.getBoundingClientRect();raycaster.setFromCamera(new THREE.Vector2((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1),camera);pick(intersect(raycaster.ray.clone()));}});
 renderer.domElement.addEventListener('pointercancel',()=>drag=null);
 renderer.domElement.addEventListener('wheel',e=>{e.preventDefault();if(app.mode==='sky'){$('vr-field').value=clampField(Number($('vr-field').value)*(e.deltaY>0?1.2:1/1.2));clearTimeout(app.zoomTimer);app.zoomTimer=setTimeout(()=>inspect().catch(error),450);}},{passive:false});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){pauseAudio();if(!app.session)renderer.setAnimationLoop(null);}else{previousFrame=0;renderer.setAnimationLoop(frame);}});
+document.addEventListener('visibilitychange',updateVRVisibility);
 window.addEventListener('pagehide',()=>{app.disposed=true;disposeXRConnection();app.serial++;app.fadeMotion?.resolve();app.fadeMotion=null;clearTimeout(app.autoTimer);clearTimeout(app.zoomTimer);stopAudio();renderer.setAnimationLoop(null);sky.dispose();if(app.session)void app.session.end().catch(()=>{}).finally(()=>renderer.dispose());else renderer.dispose();});
 
 async function boot(){
@@ -236,6 +252,8 @@ async function boot(){
   refreshDestinations();buildMarkers();resize();anchorUI();drawPanel();renderer.setAnimationLoop(frame);bindXRConnection();void checkXR();
   const params=new URLSearchParams(location.search),id=params.get('survey'),serial=app.serial;await selectSurvey(app.config.surveys.some(s=>s.id===id)?id:'optical');if(serial!==app.serial)return;
   const ra=Number(params.get('ra')),dec=Number(params.get('dec'));if(params.has('ra')&&Number.isFinite(ra)&&ra>=0&&ra<360&&Number.isFinite(dec)&&Math.abs(dec)<=90){face(ra,dec);$('vr-field').value=clampField(params.get('fov'));await sky.focus(ra,dec,Number($('vr-field').value));drawPanel();}
-  window.UniverseVR={get state(){return {mode:app.mode,survey:app.survey,session:Boolean(app.session),stops:app.stops.length,detail:Boolean(sky.detailTexture)};}};
 }
+// Available during preparation too, including when an early destination visit
+// supersedes the initial sky load. Expose values only, never renderer controls.
+window.UniverseVR={get state(){return {mode:app.mode,survey:app.survey,session:Boolean(app.session),stops:app.stops.length,detail:Boolean(sky.detailTexture),xrFrames:app.xrFrames,presenting:renderer.xr.isPresenting,visibility:app.session?.visibilityState||null,layer:renderer.xr.getBaseLayer()?.constructor.name||null};}};
 boot().catch(error);

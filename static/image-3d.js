@@ -1,4 +1,4 @@
-import * as THREE from '/vendor/three/three.module.js';
+import * as THREE from 'three';
 import {OrbitControls} from '/vendor/three/OrbitControls.js';
 import {GLTFLoader} from '/vendor/three/GLTFLoader.js';
 
@@ -169,14 +169,17 @@ class Image3DWorkspace {
       start: (session, current) => this.prepareVR(session, current), finish: session => this.finishVR(session)});
     this.jobs = new Image3DJobSession({notify: job => this.updateJob(job)});
     this.build();
-    document.addEventListener('visibilitychange', () => {
-      this.jobs.setContext(imageKey(this.image), this.visible && !document.hidden);
-      // Immersive browsers can hide the desktop tab while the headset is active.
-      if (document.hidden && !this.vr.session) this.stopRendering(); else if (this.visible) this.startRendering();
-    });
+    document.addEventListener('visibilitychange', () => this.onVisibilityChange());
     window.addEventListener('pagehide', () => this.close());
     globalThis.navigator?.xr?.addEventListener('devicechange', () => this.checkVR());
     this.checkVR();
+  }
+  onVisibilityChange() {
+    this.jobs.setContext(imageKey(this.image), this.visible && !document.hidden);
+    // The native permission/connection prompt can hide the tab before a session
+    // exists. Keep the installed callback through that handoff as well as in VR.
+    if (document.hidden && !this.vr.session && !this.vr.pending) this.stopRendering();
+    else if (this.visible) this.startRendering();
   }
   el(selector) { return this.dialog.querySelector(selector); }
   build() {
@@ -315,8 +318,11 @@ class Image3DWorkspace {
       vr.controllers.push({controller, grip, ray, select, squeeze, release});
     }
     renderer.xr.setReferenceSpaceType(reference);
+    // Three r180 starts its window RAF whenever setAnimationLoop is called.
+    // Install first: Three's sessionstart event then hands ownership to XR RAF.
+    this.startRendering();
     await renderer.xr.setSession(session);
-    if (current()) { this.startRendering(); this.updateVRControls(); }
+    if (current()) this.updateVRControls();
   }
   updateVR(frame) {
     const vr = this.vrState;
@@ -480,6 +486,7 @@ class Image3DWorkspace {
     const container = this.el('[data-3d="canvas"]');
     this.renderer = new THREE.WebGLRenderer({antialias: true, alpha: false});
     this.renderer.xr.enabled = true;
+    this.renderer.xr.preferWebGLLayer = true;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setClearColor(0x070e15, 1);
@@ -520,11 +527,12 @@ class Image3DWorkspace {
     this.controls.update();
   }
   startRendering() {
-    if (!this.renderer || this.rendering || !this.visible || (document.hidden && !this.vr.session)) return;
+    if (!this.renderer || this.rendering || this.renderer.xr.isPresenting || !this.visible || (document.hidden && !this.vr.session && !this.vr.pending)) return;
     this.rendering = true;
     let previous = 0;
     const render = (time, frame) => {
-      if (!this.visible || !this.renderer || (document.hidden && !this.vr.session)) { this.stopRendering(); return; }
+      if (!this.visible || !this.renderer || (document.hidden && !this.vr.session && !this.vr.pending)) { this.stopRendering(); return; }
+      if (this.renderer.xr.isPresenting && !frame) return;
       const delta = previous ? Math.min(0.05, (time - previous) / 1000) : 0; previous = time;
       if (this.vrState) { this.updateVR(frame); this.renderer.render(this.scene, this.camera); return; }
       // A slow sway keeps an image relief facing the viewer while still revealing its depth.
