@@ -36,7 +36,7 @@ function harness({supported = async () => true, request = async () => new Sessio
   const camera = {position: pose('desktop-camera'), quaternion: pose('desktop-rotation')};
   const rig = {position: pose('desktop-rig'), quaternion: pose('desktop-rig-rotation')};
   const renderer = {xr: {setReferenceSpaceType() {}, setFramebufferScaleFactor() {}, setFoveation() {}, async setSession() { calls.setup++; }}, setAnimationLoop() {}};
-  const context = vm.createContext({$, app, camera, rig, renderer, navigator: {xr}, document, window,
+  const context = vm.createContext({$, app, camera, rig, renderer, input: {bind() {}, unbind() {}}, navigator: {xr}, document, window,
     isSecureContext: true, quality: {balanced: {scale: 1}}, turnArmed: true, zoomArmed: true, previousFrame: 0,
     queueMicrotask, pauseAudio() {}, resize() { calls.restored++; }, anchorUI() {}, drawPanel() {}, frame() {},
     error(e) { calls.errors.push(e.message); },
