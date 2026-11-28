@@ -4,6 +4,46 @@ import {GLTFLoader} from '/vendor/three/GLTFLoader.js';
 
 const TERMINAL = new Set(['complete', 'failed', 'cancelled']);
 const MAX_POLLS = 360;
+
+// Session requests stay inside the button's user gesture. Late permission results
+// are closed if the image or workspace has changed while the headset connected.
+export class Image3DVRSession {
+  constructor({xr, canStart, start, finish}) {
+    Object.assign(this, {xr, canStart, setup: start, finish});
+    this.session = null; this.pending = null; this.epoch = 0;
+  }
+  start() {
+    if (this.pending || this.session) return this.pending || Promise.resolve();
+    const epoch = ++this.epoch;
+    const requested = this.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor']});
+    this.pending = (async () => {
+      const session = await requested;
+      if (epoch !== this.epoch || !this.canStart()) { await session.end(); return; }
+      this.session = session;
+      let ended = false;
+      const finish = () => {
+        if (ended) return; ended = true;
+        if (this.session === session) this.session = null;
+        // Three's own end handler must restore its framebuffer first.
+        queueMicrotask(() => this.finish(session));
+      };
+      session.addEventListener('end', finish, {once: true});
+      try { await this.setup(session, () => this.session === session && epoch === this.epoch); }
+      catch (error) { await session.end().catch(() => {}); finish(); throw error; }
+    })().finally(() => { this.pending = null; });
+    return this.pending;
+  }
+  async end() {
+    this.epoch++;
+    if (this.session) await this.session.end().catch(() => {});
+    await this.pending?.catch(() => {});
+  }
+}
+
+export async function image3DReferenceSpace(session) {
+  try { await session.requestReferenceSpace('local-floor'); return 'local-floor'; }
+  catch { await session.requestReferenceSpace('local'); return 'local'; }
+}
 const imageKey = image => /^[a-f0-9]{32}$/.test(image?.id || '') ? image.id : null;
 const enhancedSource = image => [image?.cloud_ai,...(image?.local_history||[]).slice(-1)].filter(Boolean).sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||''))[0] || image?.ai || null;
 const sourceLabel = asset => {
@@ -123,12 +163,20 @@ class Image3DWorkspace {
   constructor() {
     this.image = null; this.visible = false; this.generation = 0; this.loadGeneration = 0; this.historyGeneration = 0;
     this.status = null; this.asset = null; this.model = null; this.renderer = null; this.autoRotate = false;
+    this.vrSupported = false; this.vrState = null;
+    this.vr = new Image3DVRSession({xr: globalThis.navigator?.xr,
+      canStart: () => this.visible && Boolean(this.renderer && this.model),
+      start: (session, current) => this.prepareVR(session, current), finish: session => this.finishVR(session)});
     this.jobs = new Image3DJobSession({notify: job => this.updateJob(job)});
     this.build();
     document.addEventListener('visibilitychange', () => {
       this.jobs.setContext(imageKey(this.image), this.visible && !document.hidden);
-      if (document.hidden) this.stopRendering(); else if (this.visible) this.startRendering();
+      // Immersive browsers can hide the desktop tab while the headset is active.
+      if (document.hidden && !this.vr.session) this.stopRendering(); else if (this.visible) this.startRendering();
     });
+    window.addEventListener('pagehide', () => this.close());
+    globalThis.navigator?.xr?.addEventListener('devicechange', () => this.checkVR());
+    this.checkVR();
   }
   el(selector) { return this.dialog.querySelector(selector); }
   build() {
@@ -147,6 +195,7 @@ class Image3DWorkspace {
           <div class="image-3d-interpretation">INTERPRETED 3D <span>Depth is illustrative, not measured.</span></div>
         </section>
         <aside class="image-3d-settings" aria-label="3D creation controls">
+          <section class="image-3d-vr"><span class="overline">VIEW IN YOUR HEADSET</span><button type="button" class="button" data-3d="vr" disabled>Enter VR</button><p data-3d="vr-status" role="status">Checking immersive VR support…</p><details><summary>Quest setup &amp; controls</summary><p class="image-3d-hint">Connect Quest Link or Air Link, then open this app in a WebXR-capable PC browser with your OpenXR runtime active. Load a saved model below. In VR, point and squeeze to hold it; use the ray buttons to turn, recenter, or exit. This displays saved geometry; it does not generate another model.</p></details><button type="button" class="text-button" data-3d="vr-check">Check headset again</button></section>
           <section class="image-3d-source"><img data-3d="thumbnail" alt="Source image for the 3D model"><div><span class="overline">SOURCE IMAGE</span><strong data-3d="image-name"></strong><small data-3d="image-size"></small></div></section>
           <label class="image-3d-label">Build from<select data-3d="source" aria-label="3D source image"><option value="original">Original image</option></select></label>
           <p class="image-3d-hint">To include display color adjustments, save an adjusted copy in Image Lab first.</p>
@@ -165,6 +214,8 @@ class Image3DWorkspace {
       </div>`;
     document.body.append(this.dialog);
     this.el('[data-3d="close"]').onclick = () => this.close();
+    this.el('[data-3d="vr"]').onclick = () => this.toggleVR();
+    this.el('[data-3d="vr-check"]').onclick = () => this.checkVR();
     this.dialog.addEventListener('cancel', event => { event.preventDefault(); this.close(); });
     this.dialog.addEventListener('close', () => { if (this.visible) this.close(); });
     this.dialog.querySelectorAll('[name="image-3d-mode"]').forEach(input => input.onchange = () => this.renderControls());
@@ -176,6 +227,142 @@ class Image3DWorkspace {
     this.el('[data-3d="refresh"]').onclick = () => { this.refreshStatus(); this.refreshHistory(); this.jobs.resume(); };
     this.el('[data-3d="check"]').onclick = () => this.jobs.resume();
     this.el('[data-3d="cancel"]').onclick = () => this.jobs.cancelJob();
+  }
+  async checkVR() {
+    const xr = globalThis.navigator?.xr;
+    let message;
+    this.vrSupported = false;
+    if (!globalThis.isSecureContext) message = 'VR needs a secure page. On this PC, open the app at http://localhost:8765 or http://127.0.0.1:8765.';
+    else if (!xr) message = 'Immersive VR is unavailable in this browser. Connect your headset and use a WebXR-capable PC browser.';
+    else {
+      try {
+        this.vrSupported = await xr.isSessionSupported('immersive-vr');
+        message = this.vrSupported ? 'Headset available. Open a saved model, then enter VR.' : 'No immersive headset is available. Start Quest Link / Air Link and your PC OpenXR runtime, then check again.';
+      } catch { message = 'The browser could not check the headset. Check its VR permissions, then try again.'; }
+    }
+    this.vr.xr = xr; this.vrMessage = message; this.updateVRControls();
+  }
+  updateVRControls() {
+    const active = Boolean(this.vr.session), pending = Boolean(this.vr.pending);
+    const button = this.el('[data-3d="vr"]');
+    button.textContent = active ? 'Exit VR' : pending ? 'Connecting headset…' : 'Enter VR';
+    button.disabled = !active && (pending || !this.vrSupported || !this.model || !this.visible);
+    this.el('[data-3d="vr-status"]').textContent = active ? 'In VR · point and squeeze to hold the model; trigger the buttons to turn, recenter, or exit.' : this.vrMessage || 'Checking immersive VR support…';
+    this.el('[data-3d="reset"]').disabled = active;
+    this.el('[data-3d="rotate"]').disabled = active;
+  }
+  async toggleVR() {
+    try {
+      if (this.vr.session) await this.vr.end();
+      else if (this.vrSupported && this.model && this.visible) {
+        const entering = this.vr.start(); // No await before requestSession: preserve user activation.
+        this.updateVRControls(); await entering;
+      }
+    } catch (error) {
+      this.vrMessage = error?.name === 'NotAllowedError' ? 'VR permission was not granted. You can try Enter VR again.' : 'Could not start VR: ' + (error?.message || 'Check your headset connection.');
+    } finally { this.updateVRControls(); }
+  }
+  vrPanel(lines, width, height) {
+    const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 256;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#112630'; context.fillRect(0, 0, canvas.width, canvas.height);
+    context.strokeStyle = '#8edbd0'; context.lineWidth = 4; context.strokeRect(2, 2, 1020, 252);
+    context.textAlign = 'center'; context.textBaseline = 'middle';
+    lines.forEach((line, index) => { context.fillStyle = index ? '#b4cdd7' : '#d5f5ed'; context.font = (lines.length === 1 ? 'bold 64px' : index ? '38px' : 'bold 44px') + ' sans-serif'; context.fillText(line, 512, (index + .5) * 256 / lines.length, 980); });
+    const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({map: texture, side: THREE.DoubleSide}));
+  }
+  async prepareVR(session, current) {
+    const renderer = this.renderer, model = this.model;
+    const reference = await image3DReferenceSpace(session);
+    if (!current() || renderer !== this.renderer || model !== this.model) return;
+    const camera = this.camera, controls = this.controls, scene = this.scene;
+    const saved = {position: camera.position.clone(), quaternion: camera.quaternion.clone(), scale: camera.scale.clone(),
+      fov: camera.fov, aspect: camera.aspect, near: camera.near, far: camera.far, enabled: controls.enabled};
+    controls.enabled = false;
+    camera.position.set(0, 0, 0); camera.quaternion.identity(); camera.scale.setScalar(1); camera.near = .02; camera.far = 100;
+    camera.updateProjectionMatrix();
+    const stage = new THREE.Group(), content = new THREE.Group(); stage.visible = false; stage.add(content); scene.add(stage);
+    const bounds = new THREE.Box3().setFromObject(model), center = bounds.getCenter(new THREE.Vector3()), size = bounds.getSize(new THREE.Vector3());
+    const scale = 1.4 / Math.max(size.x, size.y, size.z, .01);
+    content.add(model); content.scale.setScalar(scale); content.position.copy(center).multiplyScalar(-scale);
+    const vr = this.vrState = {session, renderer, model, scene, camera, controls, saved, stage, content,
+      home: {position: content.position.clone(), quaternion: content.quaternion.clone(), scale: content.scale.clone()},
+      recenter: true, controllers: [], buttons: [], raycaster: new THREE.Raycaster(), bounds: new THREE.Box3(), hitPoint: new THREE.Vector3(), grabbed: null};
+    const label = this.vrPanel([this.asset?.mode === 'trellis' ? 'AI-GENERATED GEOMETRY' : 'IMAGE RELIEF + ILLUSTRATIVE STAR DEPTH', 'Not measured astronomical distances or structure', 'Point + squeeze to hold · Trigger a button below'], 1.65, .32);
+    label.position.set(0, -.91, .04); stage.add(label);
+    const buttons = [['Turn left', () => content.rotateY(.25)], ['Recenter', () => { vr.recenter = true; }], ['Turn right', () => content.rotateY(-.25)], ['Exit VR', () => { void this.vr.end(); }]];
+    buttons.forEach(([title, action], index) => {
+      const button = this.vrPanel([title], .39, .13); button.position.set((index - 1.5) * .42, -1.17, .04); button.userData.action = action; stage.add(button); vr.buttons.push(button);
+    });
+    for (let index = 0; index < 2; index++) {
+      const controller = renderer.xr.getController(index), grip = renderer.xr.getControllerGrip(index);
+      const ray = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({color: 0x93e6d6}));
+      ray.scale.z = 3; controller.add(ray); scene.add(controller, grip);
+      const hits = objects => {
+        controller.updateWorldMatrix(true, false);
+        vr.raycaster.setFromXRController(controller);
+        return vr.raycaster.intersectObjects(objects, true);
+      };
+      const select = () => { const hit = hits(vr.buttons)[0]; if (hit) hit.object.userData.action?.(); };
+      const squeeze = () => {
+        if (!vr.grabbed && stage.visible && hits([model]).length && grip.visible) {
+          scene.updateMatrixWorld(true); grip.attach(content); vr.grabbed = controller;
+        }
+      };
+      const release = () => { if (vr.grabbed === controller) { scene.updateMatrixWorld(true); stage.attach(content); vr.grabbed = null; } };
+      controller.addEventListener('selectstart', select); controller.addEventListener('squeezestart', squeeze); controller.addEventListener('squeezeend', release); controller.addEventListener('disconnected', release);
+      vr.controllers.push({controller, grip, ray, select, squeeze, release});
+    }
+    renderer.xr.setReferenceSpaceType(reference);
+    await renderer.xr.setSession(session);
+    if (current()) { this.startRendering(); this.updateVRControls(); }
+  }
+  updateVR(frame) {
+    const vr = this.vrState;
+    if (!vr || !frame) return;
+    // Position in metres from the real tracked head pose, for standing or seated VR.
+    if (vr.recenter) {
+      const pose = frame.getViewerPose(vr.renderer.xr.getReferenceSpace());
+      if (!pose) return;
+      const position = pose.transform.position, rotation = pose.transform.orientation;
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(rotation.x, rotation.y, rotation.z, rotation.w));
+      forward.y = 0; if (forward.lengthSq() < .01) forward.set(0, 0, -1); forward.normalize();
+      vr.stage.add(vr.content); vr.grabbed = null;
+      vr.content.position.copy(vr.home.position); vr.content.quaternion.copy(vr.home.quaternion); vr.content.scale.copy(vr.home.scale);
+      vr.stage.position.set(position.x + forward.x * 1.8, position.y - .05, position.z + forward.z * 1.8);
+      vr.stage.rotation.set(0, Math.atan2(-forward.x, -forward.z), 0); vr.stage.visible = true; vr.recenter = false;
+    }
+    vr.scene.updateMatrixWorld(true);
+    vr.bounds.setFromObject(vr.model);
+    for (const {controller, ray} of vr.controllers) {
+      if (!controller.visible) continue;
+      vr.raycaster.setFromXRController(controller);
+      // Do not raycast millions of generated triangles every headset frame.
+      const button = vr.raycaster.intersectObjects(vr.buttons, true)[0];
+      const modelHit = vr.raycaster.ray.intersectBox(vr.bounds, vr.hitPoint);
+      const distance = Math.min(button?.distance ?? Infinity, modelHit ? vr.raycaster.ray.origin.distanceTo(vr.hitPoint) : Infinity);
+      ray.scale.z = Math.min(distance, 3);
+      ray.material.color.setHex(Number.isFinite(distance) ? 0xffd88f : 0x93e6d6);
+    }
+  }
+  finishVR(session) {
+    const vr = this.vrState;
+    if (!vr || vr.session !== session) return;
+    this.vrState = null;
+    vr.scene.add(vr.model); // Model-local transforms were never changed for VR.
+    for (const item of vr.controllers) {
+      item.controller.removeEventListener('selectstart', item.select); item.controller.removeEventListener('squeezestart', item.squeeze);
+      item.controller.removeEventListener('squeezeend', item.release); item.controller.removeEventListener('disconnected', item.release);
+      item.controller.remove(item.ray); disposeModel(item.ray); vr.scene.remove(item.controller, item.grip);
+    }
+    vr.scene.remove(vr.stage); disposeModel(vr.stage);
+    const {camera, saved} = vr;
+    camera.position.copy(saved.position); camera.quaternion.copy(saved.quaternion); camera.scale.copy(saved.scale);
+    for (const key of ['fov', 'aspect', 'near', 'far']) camera[key] = saved[key];
+    camera.updateProjectionMatrix(); vr.controls.enabled = saved.enabled;
+    if (this.renderer === vr.renderer) { this.resize(); this.startRendering(); }
+    this.vrMessage = 'VR ended. Your desktop view and saved model are unchanged.'; this.updateVRControls();
   }
   mode() { return this.el('[name="image-3d-mode"]:checked').value; }
   bind(image) {
@@ -216,6 +403,7 @@ class Image3DWorkspace {
     this.jobs.setContext(imageKey(this.image), !document.hidden);
     this.refreshStatus(); this.refreshHistory(); this.renderControls();
     if (this.asset && !this.renderer) this.loadAsset(this.asset);
+    this.checkVR();
   }
   close() {
     if (!this.visible) return;
@@ -291,6 +479,7 @@ class Image3DWorkspace {
     if (this.renderer) return;
     const container = this.el('[data-3d="canvas"]');
     this.renderer = new THREE.WebGLRenderer({antialias: true, alpha: false});
+    this.renderer.xr.enabled = true;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setClearColor(0x070e15, 1);
@@ -308,12 +497,13 @@ class Image3DWorkspace {
     this.resize(); this.startRendering();
   }
   resize() {
-    if (!this.renderer) return;
+    if (!this.renderer || this.renderer.xr.isPresenting) return;
     const bounds = this.el('[data-3d="canvas"]').getBoundingClientRect();
     if (bounds.width < 1 || bounds.height < 1) return;
     this.renderer.setSize(bounds.width, bounds.height, false); this.camera.aspect = bounds.width / bounds.height; this.camera.updateProjectionMatrix();
   }
   resetView() {
+    if (this.vrState) { this.vrState.recenter = true; return; }
     if (!this.camera || !this.controls) return;
     if (this.model) this.model.rotation.y = 0;
     const astronomy = this.asset?.mode !== 'trellis';
@@ -330,25 +520,28 @@ class Image3DWorkspace {
     this.controls.update();
   }
   startRendering() {
-    if (!this.renderer || this.frame || !this.visible || document.hidden) return;
+    if (!this.renderer || this.rendering || !this.visible || (document.hidden && !this.vr.session)) return;
+    this.rendering = true;
     let previous = 0;
-    const render = time => {
-      if (!this.visible || document.hidden || !this.renderer) { this.frame = null; return; }
+    const render = (time, frame) => {
+      if (!this.visible || !this.renderer || (document.hidden && !this.vr.session)) { this.stopRendering(); return; }
       const delta = previous ? Math.min(0.05, (time - previous) / 1000) : 0; previous = time;
+      if (this.vrState) { this.updateVR(frame); this.renderer.render(this.scene, this.camera); return; }
       // A slow sway keeps an image relief facing the viewer while still revealing its depth.
       if (this.autoRotate && this.asset?.mode !== 'trellis' && this.model) this.model.rotation.y = Math.sin(time / 6500) * 0.22;
       this.controls.autoRotate = this.autoRotate && this.asset?.mode === 'trellis';
       this.controls.update(delta); this.renderer.render(this.scene, this.camera);
-      this.frame = requestAnimationFrame(render);
     };
-    this.frame = requestAnimationFrame(render);
+    this.renderer.setAnimationLoop(render);
   }
-  stopRendering() { cancelAnimationFrame(this.frame); this.frame = null; }
+  stopRendering() { this.renderer?.setAnimationLoop(null); this.rendering = false; }
   async loadAsset(asset) {
     if (!this.visible || asset.image_id !== imageKey(this.image)) return;
     const url = safeURL(asset.model_url);
     if (!url) { this.el('[data-3d="loading"]').hidden = false; this.el('[data-3d="loading"]').textContent = 'This model has no valid local file URL.'; return; }
     const generation = ++this.loadGeneration;
+    await this.vr.end();
+    if (generation !== this.loadGeneration || !this.visible) return;
     this.asset = asset; this.el('[data-3d="loading"]').hidden = false; this.el('[data-3d="loading"]').textContent = 'Opening your 3D model…';
     this.el('[data-3d="empty"]').hidden = true;
     try {
@@ -370,6 +563,7 @@ class Image3DWorkspace {
       const stats = asset.stats || {}, faces = stats.triangles ?? stats.faces;
       this.el('[data-3d="model-stats"]').textContent = [asset.mode === 'trellis' ? 'Textured 3D model' : 'Layered image relief', Number.isFinite(faces) ? Number(faces).toLocaleString() + ' triangles' : '', 'GLB · opens in Blender'].filter(Boolean).join(' · ');
       this.el('[data-3d="saved-list"]').querySelectorAll('[data-asset]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.asset === asset.id)));
+      this.updateVRControls();
     } catch (error) {
       if (generation !== this.loadGeneration || !this.visible) return;
       this.el('[data-3d="loading"]').textContent = 'The 3D preview could not open: ' + error.message;
@@ -379,9 +573,16 @@ class Image3DWorkspace {
   }
   disposeViewer() {
     this.loadGeneration++; this.stopRendering(); this.resizeObserver?.disconnect(); this.resizeObserver = null;
-    this.controls?.dispose(); this.controls = null; disposeModel(this.model); this.model = null; this.scene = null;
-    this.renderer?.dispose(); this.renderer?.forceContextLoss(); this.renderer?.domElement.remove(); this.renderer = null;
+    const renderer = this.renderer, controls = this.controls, model = this.model;
+    // End the XR session before releasing its WebGL framebuffer/context. Capture
+    // references so reopening the studio cannot dispose a newer viewer.
+    const ending = this.vr.end();
+    this.controls = null; this.model = null; this.scene = null; this.renderer = null;
+    renderer?.domElement.remove();
+    const release = () => { controls?.dispose(); disposeModel(model); renderer?.dispose(); renderer?.forceContextLoss(); };
+    void ending.then(release, release);
     this.el('[data-3d="view-tools"]').hidden = true; this.el('[data-3d="loading"]').hidden = true;
+    this.updateVRControls();
   }
 }
 

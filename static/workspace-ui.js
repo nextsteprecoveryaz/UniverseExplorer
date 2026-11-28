@@ -15,6 +15,9 @@ globalThis.WorkspaceUI={
       if(tools.children.length){primary.setAttribute('aria-controls',tools.id);primary.setAttribute('aria-expanded','false');}
       primary.onclick=()=>showPage(id);group.append(primary,tools);nav.append(group);this.groups.push({id,children,primary,tools});
     }
+    const vr=document.createElement('button');vr.id='open-vr';vr.className='nav-item';vr.textContent='◉ VR observatory ↗';
+    vr.onclick=()=>{const view=currentField();if(typeof pauseTourNarration==='function')pauseTourNarration();document.querySelector('#object-research-audio')?.pause();stopObjectVideo();globalThis.LibraryUI?.pauseAudio();window.open('/vr?'+new URLSearchParams({survey:view.survey,ra:view.ra,dec:view.dec,fov:view.fov}),'universe-vr');};
+    document.querySelector('#workspace-tools-explore').append(vr);
     const lens=document.createElement('section');lens.id='workspace-lenses';lens.setAttribute('aria-label','Current sky survey');
     const sidebar=document.querySelector('.sidebar'),start=sidebar.querySelector('.sidebar-divider'),end=sidebar.querySelector('.sidebar-footer');
     if(start){let node=start;while(node&&node!==end){const next=node.nextSibling;lens.append(node);node=next;}sidebar.insertBefore(lens,end);}

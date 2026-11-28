@@ -30,6 +30,22 @@ Object cards, Notebook, destinations, and tours reuse checked object identities 
 
 **Image lab → Jobs** tracks persistent cloud, local GPU, 3D, and tour-preparation work. CUDA enhancement and TRELLIS share a queue, and live map enhancement pauses while that GPU queue is busy. Topaz's **Check existing result** polls the existing request without submitting a second upscale. Image metadata updates are serialized and written atomically, with recovery backups.
 
+## Quest 2 and PC VR
+
+Choose **Explore → VR observatory ↗**, or open **http://127.0.0.1:8765/vr** in a browser on this PC. The separate VR workspace preserves the desktop explorer. Its connection check enables **Enter VR** only when the browser reports an available immersive headset. Connect Quest 2 through Meta Quest Link (USB Link or Air Link), set the active OpenXR runtime in the Link PC settings, then use a desktop browser with immersive WebXR support. The Quest's standalone browser cannot reach this PC-only localhost address; this release does not open a LAN listener or change firewall settings.
+
+The observatory provides a surrounding celestial sky and a magnified telescope window. Six TAN fields are inverse-projected using Aladin's actual pixel-to-sky coordinates, including the poles; the sky is not a flat screenshot stretched into a panorama. A selected field uses a 1024-pixel detail texture. **Balanced**, **PC quality · RTX 5090**, and **Light** profiles set resolution before a session. XR frame timing adjusts supported foveation. Resolution remains limited by survey coverage and source imagery. Missing fields stay dark; no science-cutout or hips2fits overlay is requested.
+
+Select destinations or saved waypoint tours before entering VR. Point and trigger to use floating controls or visible markers. The left stick snap-turns; the right stick changes telescope-window magnification. Squeezing a grip brings controls to you. Tours use fade transitions and can advance after saved narration. The next same-survey field is prefetched into a bounded cache; manual navigation cancels prefetch promptly. **Reload imagery** retries unavailable fields. There is no automatic physical motion through the survey photographs.
+
+VR reads existing object stories, frozen tour scripts, citations, and saved ElevenLabs audio. It never generates paid content. Prepare missing stories/audio in the desktop app first. A survey-specific recording is withheld when an override selects a different survey; object biographies can be reused across surveys. Exiting VR, hiding the page, or switching modes pauses narration. The desktop preview remains usable without a headset.
+
+**Gaia · 3D stellar neighborhood** uses measured catalog positions within 25 parsecs, with one room meter representing five parsecs. Load stars, select one with the controller, then use **Approach star** or **Sun / home**. The stars are enlarged display symbols. Positions use inverse parallax and retain statistical uncertainties at epoch 2016.0; this is an incomplete nearby-star sample and does not simulate stellar motion or systematic errors. These positions are distinct from the angular survey sky.
+
+Existing saved models also have **Enter VR** inside **Image Lab → Create 3D**. Grip a controller to carry/rotate the model; floating controls turn, recenter, or exit. Model scale is chosen for viewing, and generated geometry/image relief remains explicitly illustrative. Leaving VR restores the desktop camera and model transforms. New model generation remains a separate action.
+
+Validation includes browser preview, saved-content playback, automated XR lifecycle tests, and Meta IWER headset emulation. Physical Quest tracking, display quality, and comfort still require a test on the user's headset. Setup references: [Meta Link requirements](https://www.meta.com/help/quest/140991407990979/), [WebXR overview](https://developers.meta.com/vr/documentation/web/webxr-overview/).
+
 ## Telescope Live map
 
 Open **Telescope Live map** in the sidebar to browse the same continuous sky surveys used by [Space Telescope Live](https://spacetelescopelive.org/user-guide): **2MASS near-infrared color** for Webb and **DSS2 visible color** for Hubble. Both apps use Aladin Lite; this app bundles version 3.9.3 locally. These are ground-based survey images around telescope pointings, not freshly captured Hubble or Webb exposures.

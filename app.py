@@ -45,6 +45,7 @@ import workspace
 import processing_inputs
 import jobs
 import tour_packages
+import vr
 
 ROOT=Path(__file__).parent
 DATA=ROOT/'data'
@@ -75,6 +76,7 @@ app.include_router(workspace.router)
 app.include_router(processing_inputs.router)
 app.include_router(jobs.router)
 app.include_router(tour_packages.router)
+app.include_router(vr.router)
 app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost','testserver'])
 HEAVY=asyncio.Semaphore(1)
 CLOUD_BUSY=asyncio.Lock()
@@ -501,5 +503,8 @@ def recent_observation(obsid:str): return recent_archive.observation(obsid)
 
 @app.get('/favicon.ico',include_in_schema=False)
 def favicon(): return Response(status_code=204)
+
+@app.get('/vr',include_in_schema=False)
+def vr_observatory():return FileResponse(ROOT/'static'/'vr.html',headers={'Cache-Control':'no-cache'})
 
 app.mount('/',StaticFiles(directory=ROOT/'static',html=True),name='ui')
