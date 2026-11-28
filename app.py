@@ -13,7 +13,7 @@ from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
@@ -505,6 +505,6 @@ def recent_observation(obsid:str): return recent_archive.observation(obsid)
 def favicon(): return Response(status_code=204)
 
 @app.get('/vr',include_in_schema=False)
-def vr_observatory():return FileResponse(ROOT/'static'/'vr.html',headers={'Cache-Control':'no-cache'})
+def vr_observatory():return RedirectResponse('/?vr=desktop',status_code=307,headers={'Cache-Control':'no-cache'})
 
 app.mount('/',StaticFiles(directory=ROOT/'static',html=True),name='ui')

@@ -15,9 +15,7 @@ globalThis.WorkspaceUI={
       if(tools.children.length){primary.setAttribute('aria-controls',tools.id);primary.setAttribute('aria-expanded','false');}
       primary.onclick=()=>showPage(id);group.append(primary,tools);nav.append(group);this.groups.push({id,children,primary,tools});
     }
-    const vr=document.createElement('button');vr.id='open-vr';vr.className='nav-item';vr.textContent='◉ VR observatory ↗';
-    vr.onclick=()=>{const view=currentField();if(typeof pauseTourNarration==='function')pauseTourNarration();document.querySelector('#object-research-audio')?.pause();stopObjectVideo();globalThis.LibraryUI?.pauseAudio();window.open('/vr?'+new URLSearchParams({survey:view.survey,ra:view.ra,dec:view.dec,fov:view.fov}),'universe-vr');};
-    document.querySelector('#workspace-tools-explore').append(vr);
+    this.installVRDesktopGuide();
     const lens=document.createElement('section');lens.id='workspace-lenses';lens.setAttribute('aria-label','Current sky survey');
     const sidebar=document.querySelector('.sidebar'),start=sidebar.querySelector('.sidebar-divider'),end=sidebar.querySelector('.sidebar-footer');
     if(start){let node=start;while(node&&node!==end){const next=node.nextSibling;lens.append(node);node=next;}sidebar.insertBefore(lens,end);}
@@ -31,6 +29,57 @@ globalThis.WorkspaceUI={
     const duplicate=document.querySelector('#open-routes');if(duplicate)duplicate.hidden=true;
     document.querySelector('#update-images').onclick=()=>this.updateMenu();
     this.installLayouts();this.pageChanged(state.page);this.surveyChanged();
+  },
+  installVRDesktopGuide(){
+    const host=document.querySelector('#workspace-tools-explore');if(!host)return;
+    const button=document.querySelector('#open-vr')||document.createElement('button');
+    button.id='open-vr';button.type='button';button.className='nav-item';button.textContent='◉ VR big screen';
+    button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','vr-desktop-guide');
+    button.onclick=()=>this.openVRDesktopGuide();host.append(button);
+    const url=new URL(location.href);
+    if(url.searchParams.get('vr')==='desktop'){
+      url.searchParams.delete('vr');
+      history.replaceState(history.state,'',url.pathname+url.search+url.hash);
+      this.openVRDesktopGuide();
+    }
+  },
+  openVRDesktopGuide(){
+    let guide=document.querySelector('#vr-desktop-guide');
+    if(!guide){
+      guide=document.createElement('dialog');guide.id='vr-desktop-guide';
+      guide.setAttribute('aria-labelledby','vr-desktop-title');
+      guide.innerHTML=`<div class="modal-header"><h2 id="vr-desktop-title">Your whole app on a VR big screen</h2><button type="button" class="icon-button" data-vr-desktop="close" aria-label="Close VR setup">×</button></div>
+        <p class="vr-desktop-intro">Use this same browser window in your headset, with its sidebar, map, object cards, videos, and tours.</p>
+        <ol class="vr-desktop-steps">
+          <li><strong>Connect Quest Link.</strong> Connect the headset to this PC through Link or Air Link, then start SteamVR.</li>
+          <li><strong>Open Desktop in the SteamVR dashboard.</strong> Press the left controller’s Menu button, then select the desktop or browser window showing Universe Explorer.</li>
+          <li><strong>Choose Theater Screen.</strong> Use the control below the desktop view to put it on a large virtual screen.</li>
+          <li><strong>Point and click the screen.</strong> This activates the laser mouse and the screen controls. Resize and reposition it (look under Additional Options if needed), then use the app normally.</li>
+        </ol>
+        <p class="small muted">Trigger: click, or hold and drag the sky. Thumbstick: scroll over the map to zoom, or over a card to scroll it. Click the thumbstick to right-click. Your mouse and keyboard also work. Fullscreen below fills the browser with the entire app; SteamVR controls the virtual screen’s size.</p>
+        <div class="vr-desktop-actions"><button type="button" class="button primary" data-vr-desktop="fullscreen">Fullscreen whole app</button><button type="button" class="button" data-vr-desktop="done">Back to my app</button></div>
+        <p class="small muted vr-desktop-status" data-vr-desktop="status" role="status"></p>
+        <a class="small" href="https://steamcommunity.com/games/250820/announcements/detail/3814047346171316603" target="_blank" rel="noopener noreferrer">Valve’s Theater Screen instructions ↗</a>`;
+      document.body.append(guide);
+      const close=()=>guide.close();
+      guide.querySelector('[data-vr-desktop="close"]').onclick=close;
+      guide.querySelector('[data-vr-desktop="done"]').onclick=close;
+      // This guide is separate from #modal, whose normal workflow pauses tours.
+      guide.addEventListener('keydown',event=>event.stopPropagation());
+      guide.addEventListener('close',()=>document.querySelector('#open-vr')?.focus({preventScroll:true}));
+      guide.querySelector('[data-vr-desktop="fullscreen"]').onclick=async()=>{
+        const button=guide.querySelector('[data-vr-desktop="fullscreen"]'),status=guide.querySelector('[data-vr-desktop="status"]');
+        if(button.disabled)return;button.disabled=true;status.textContent='';
+        try{
+          if(!document.documentElement.requestFullscreen)throw Error('Fullscreen is unavailable');
+          if(document.fullscreenElement!==document.documentElement)await document.documentElement.requestFullscreen();
+          guide.close();
+        }catch{status.textContent='Use your browser’s fullscreen command (F11), then select this window in SteamVR. Your app is ready to use as it is.';}
+        finally{button.disabled=false;}
+      };
+    }
+    if(!guide.open)guide.showModal();
+    return guide;
   },
   pageChanged(page){
     if(page==='explore')this.surveyChanged();

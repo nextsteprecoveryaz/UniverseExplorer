@@ -30,35 +30,24 @@ Object cards, Notebook, destinations, and tours reuse checked object identities 
 
 **Image lab → Jobs** tracks persistent cloud, local GPU, 3D, and tour-preparation work. CUDA enhancement and TRELLIS share a queue, and live map enhancement pauses while that GPU queue is busy. Topaz's **Check existing result** polls the existing request without submitting a second upscale. Image metadata updates are serialized and written atomically, with recovery backups.
 
-## Quest and PC VR
+## Quest: the full app on a large VR screen
 
-Choose **Explore → VR observatory ↗**, or open **http://127.0.0.1:8765/vr** in a browser on this PC. The separate VR workspace preserves the desktop explorer. Its connection check enables **Enter VR** when the browser reports an available immersive headset.
+Use the **Universe Explorer VR** desktop shortcut or **Launch-VR.cmd**. It opens the normal app, with the same live sky map, sidebar, cards, tours, narration, and videos. No destination is required. **Explore → VR big screen** opens setup help without changing your current field or pausing playback. Old `/vr` links now open this full-app setup too.
 
-On Windows, **Launch-VR.cmd** starts the local app, starts SteamVR if it is your selected OpenXR runtime, and opens the observatory in Microsoft Edge when installed. Connect Link in the headset, then choose **Enter VR**. After updating this checkout, run **Setup.cmd** to install the pinned viewer compatibility patch.
+The launcher uses your usual browser and attempts to open SteamVR Desktop automatically. It leaves the selected OpenXR runtime unchanged. If the headset or desktop is not ready yet, use the steps below.
 
-The physically tested setup uses **Quest through Link, with SteamVR as the active OpenXR runtime**:
+With Quest Link connected and SteamVR running:
 
-1. Start Meta Quest Link on the PC and connect by USB Link or Air Link. Inside the headset, open **Quick controls → Link**, select the PC, and choose **Launch**.
-2. Start SteamVR and confirm that it sees the headset and controllers. Keep **SteamVR** selected as the active OpenXR runtime for this setup.
-3. Open the app in a WebXR-capable browser on the PC, select **Enter VR**, and accept any headset/browser prompts.
+1. Press the left controller's **Menu** button to open the SteamVR dashboard.
+2. Select **Desktop**, then the Universe Explorer browser window.
+3. Choose **Theater Screen** below the dashboard view. Click the screen to reveal its controls, then enlarge and position it. Resize/curvature controls may be under **Additional Options**.
+4. Point and press the trigger to click. Hold the trigger and drag to pan the sky. Point at the map and use the thumbstick to scroll/zoom; press the thumbstick for right-click actions.
 
-The Quest's standalone browser cannot reach this PC-only localhost address; this release does not open a LAN listener or change firewall settings.
+The guide's **Fullscreen whole app** button enlarges the whole browser app while retaining its sidebar and cards. SteamVR controls the virtual screen's physical size and position. These last headset actions require the wearer. The app does not recreate the interface, request an immersive WebXR session, or open a network listener for this viewing mode.
 
-Headset detection refreshes when you return to the tab or the browser reports a device change. **Starting VR…** means a native session request is still pending; the page shows additional guidance after ten seconds and prevents duplicate requests. Keep the tab open and check the headset for Link or permission prompts. A floating desktop window alone does not confirm that Link's PC VR session is active.
+This workflow uses the existing SteamVR Desktop/Theater screen, documented by [Valve](https://steamcommunity.com/games/250820/announcements/detail/3814047346171316603). Headset clarity depends on desktop resolution, browser zoom, the virtual screen size, and Link streaming quality. Use the normal map's survey and display settings.
 
-Both VR viewers select the standard **XRWebGLLayer** compatibility path through a scoped `renderer.xr.preferWebGLLayer` option in the bundled Three.js renderer. This resolved the full observatory's freeze in the tested SteamVR session. Setup applies the compatibility patch to the pinned vendor build; the default renderer behavior is retained elsewhere. The app does not change browser flags, global WebXR APIs, or the active OpenXR runtime.
-
-The observatory provides a surrounding celestial sky and a magnified telescope window. Six TAN fields are inverse-projected using Aladin's actual pixel-to-sky coordinates, including the poles; the sky is not a flat screenshot stretched into a panorama. A selected field uses a 1024-pixel detail texture. **Balanced**, **PC quality · RTX 5090**, and **Light** profiles set resolution before a session. XR frame timing adjusts supported foveation. Resolution remains limited by survey coverage and source imagery. Missing fields stay dark; no science-cutout or hips2fits overlay is requested.
-
-Select destinations or saved waypoint tours before entering VR. Point and trigger to use floating controls or visible markers. In sky mode, hold the left stick to steer; hold the right stick up/down to zoom in/out. Right stick left/right snap-turns. The panel also has **Zoom in +**, **Zoom out −**, and **Look here** buttons. Zoom keeps the selected telescope field centered; Look here chooses your headset direction. Survey imagery refines when you release the sticks. In Gaia mode, the left stick moves through the measured star positions, and right stick up/down moves vertically. Squeezing a grip brings controls to you. Tours use fade transitions and can advance after saved narration. The next same-survey field is prefetched into a bounded cache; manual navigation cancels prefetch promptly. **Reload imagery** retries unavailable fields. Sky steering changes the viewing direction; it does not invent physical distances in survey photographs.
-
-VR reads existing object stories, frozen tour scripts, citations, and saved ElevenLabs audio. It never generates paid content. Prepare missing stories/audio in the desktop app first. A survey-specific recording is withheld when an override selects a different survey; object biographies can be reused across surveys. Exiting VR, hiding the page, or switching modes pauses narration. The desktop preview remains usable without a headset.
-
-**Gaia · 3D stellar neighborhood** uses measured catalog positions within 25 parsecs, with one room meter representing five parsecs. Load stars, select one with the controller, then use **Approach star** or **Sun / home**. The stars are enlarged display symbols. Positions use inverse parallax and retain statistical uncertainties at epoch 2016.0; this is an incomplete nearby-star sample and does not simulate stellar motion or systematic errors. These positions are distinct from the angular survey sky.
-
-Existing saved models also have **Enter VR** inside **Image Lab → Create 3D**. Grip a controller to carry/rotate the model; floating controls turn, recenter, or exit. Model scale is chosen for viewing, and generated geometry/image relief remains explicitly illustrative. Leaving VR restores the desktop camera and model transforms. New model generation remains a separate action.
-
-Validation includes browser preview, saved-content playback, automated XR lifecycle and frame-scheduling tests, and Meta IWER headset emulation. A physical headset test confirmed the observatory sky display through Link and SteamVR. It did not exhaustively validate every controller, tour, or 3D model interaction. Setup references: [Meta Link requirements](https://www.meta.com/help/quest/140991407990979/), [WebXR overview](https://developers.meta.com/vr/documentation/web/webxr-overview/).
+The separate **Image Lab → Create 3D → Enter VR** feature still displays saved 3D models, using the verified XRWebGLLayer compatibility option. It is optional and does not replace the normal app on the virtual screen.
 
 ## Telescope Live map
 
