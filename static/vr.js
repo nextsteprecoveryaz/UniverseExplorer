@@ -143,16 +143,53 @@ function handleSticks(){
   if(Math.abs(x)<.25)turnArmed=true;if(Math.abs(x)>.65&&turnArmed){turnArmed=false;rig.rotateY(-Math.sign(x)*Math.PI/6);}
   if(Math.abs(y)<.25)zoomArmed=true;if(Math.abs(y)>.65&&zoomArmed&&app.mode==='sky'&&!app.transition){zoomArmed=false;$('vr-field').value=clampField(Number($('vr-field').value)*(y>0?1.6:1/1.6));void inspect().catch(error);}
 }
-async function checkXR(){
-  const button=$('enter-vr');button.disabled=true;let text;
-  if(!isSecureContext)text='VR needs a secure context. Use the local PC address shown above.';
-  else if(!navigator.xr)text='This browser does not expose WebXR. Connect Quest Link and try a desktop browser with immersive WebXR support.';
-  else try{const supported=await navigator.xr.isSessionSupported('immersive-vr');button.disabled=!supported;text=supported?'Immersive VR is available. Put on your headset and choose Enter VR.':'No immersive headset is available to this browser. Start Quest Link, verify the active OpenXR runtime, and check again.';}catch(e){text='The browser could not check the headset: '+e.message;}
-  button.textContent=app.session?'Exit VR':'Enter VR';$('xr-status').textContent=text;
+const xrConnection={check:null,serial:0,pending:false,refreshQueued:false,slowTimer:null,supported:null,message:'Checking browser and headset…',bound:false};
+function showXRConnection(message){
+  if(message)xrConnection.message=message;if(app.disposed)return;
+  const button=$('enter-vr');button.textContent=xrConnection.pending?'Starting VR…':app.session?'Exit VR':xrConnection.check?'Checking VR…':'Enter VR';
+  button.disabled=xrConnection.pending||(!app.session&&(Boolean(xrConnection.check)||xrConnection.supported!==true));
+  $('check-vr').disabled=xrConnection.pending||Boolean(xrConnection.check)||Boolean(app.session);
+  $('vr-quality').disabled=xrConnection.pending||Boolean(app.session);$('xr-status').textContent=xrConnection.message;
+}
+function checkXR(){
+  if(app.disposed||xrConnection.pending||app.session)return Promise.resolve();
+  if(xrConnection.check)return xrConnection.check;
+  const serial=++xrConnection.serial;
+  // Run one support probe at a time. A connection event during this probe queues a fresh result.
+  const task=Promise.resolve().then(async()=>{
+    let supported=null,message;
+    if(!isSecureContext)message='VR needs a secure context. Use the local PC address shown above.';
+    else if(!navigator.xr)message='This browser does not expose WebXR. Connect Quest Link and try a desktop browser with immersive WebXR support.';
+    else try{supported=await navigator.xr.isSessionSupported('immersive-vr');message=supported?'Immersive VR is available. Put on your headset and choose Enter VR.':'No headset is currently detected in this browser. Start Quest Link, verify the active OpenXR runtime, then return here or check the connection again.';}
+    catch(e){message='The browser could not check the headset: '+e.message+'. Check the connection again when Quest Link is ready.';}
+    if(serial===xrConnection.serial&&!app.disposed&&!xrConnection.pending&&!app.session){xrConnection.supported=supported;showXRConnection(message);}
+  }).finally(()=>{
+    if(xrConnection.check!==task)return;xrConnection.check=null;
+    const refresh=xrConnection.refreshQueued;xrConnection.refreshQueued=false;
+    if(refresh&&!app.disposed&&!xrConnection.pending&&!app.session&&!document.hidden)void checkXR();else showXRConnection();
+  });
+  xrConnection.check=task;showXRConnection('Checking browser and headset…');return task;
+}
+function refreshXRConnection(){
+  if(app.disposed||document.hidden||xrConnection.pending||app.session)return;
+  if(xrConnection.check){xrConnection.serial++;xrConnection.refreshQueued=true;return;}
+  void checkXR();
+}
+function bindXRConnection(){
+  if(xrConnection.bound)return;xrConnection.bound=true;
+  window.addEventListener('focus',refreshXRConnection);document.addEventListener('visibilitychange',refreshXRConnection);navigator.xr?.addEventListener('devicechange',refreshXRConnection);
+}
+function disposeXRConnection(){
+  xrConnection.serial++;xrConnection.refreshQueued=false;clearTimeout(xrConnection.slowTimer);
+  window.removeEventListener('focus',refreshXRConnection);document.removeEventListener('visibilitychange',refreshXRConnection);navigator.xr?.removeEventListener('devicechange',refreshXRConnection);
 }
 async function enterVR(){
+  if(app.disposed||xrConnection.pending||xrConnection.check)return;
   if(app.session){await app.session.end();return;}if(!navigator.xr)return;
-  $('enter-vr').disabled=true;let session;
+  xrConnection.pending=true;xrConnection.serial++;xrConnection.refreshQueued=false;$('vr-setup').open=true;
+  showXRConnection('Starting VR. Put on your headset and check for a Quest Link or browser permission prompt.');
+  xrConnection.slowTimer=setTimeout(()=>{if(xrConnection.pending&&!app.disposed)showXRConnection('Still starting VR. The browser is waiting for the headset and OpenXR runtime. Keep this tab open, enter Quest Link in your headset, and check for a permission prompt. Connection checks will resume after this request finishes.');},10000);
+  let session;
   try{
     session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
     if(app.disposed){await session.end();return;}
@@ -161,10 +198,11 @@ async function enterVR(){
     renderer.xr.setReferenceSpaceType(floor?'local-floor':'local');renderer.xr.setFramebufferScaleFactor(quality[$('vr-quality').value].scale);
     const desktopPose={camera:camera.position.clone(),rotation:camera.quaternion.clone(),position:rig.position.clone(),rigRotation:rig.quaternion.clone()};
     app.session=session;if(!floor)rig.position.y+=1.6;turnArmed=false;zoomArmed=false;
-    session.addEventListener('end',()=>{app.session=null;pauseAudio();queueMicrotask(()=>{if(app.disposed)return;camera.position.copy(desktopPose.camera);camera.quaternion.copy(desktopPose.rotation);rig.position.copy(desktopPose.position);rig.quaternion.copy(desktopPose.rigRotation);resize();anchorUI();$('enter-vr').disabled=false;$('enter-vr').textContent='Enter VR';$('vr-quality').disabled=false;drawPanel();});});
+    session.addEventListener('end',()=>{if(app.session!==session)return;app.session=null;pauseAudio();queueMicrotask(()=>{if(app.disposed)return;camera.position.copy(desktopPose.camera);camera.quaternion.copy(desktopPose.rotation);rig.position.copy(desktopPose.position);rig.quaternion.copy(desktopPose.rigRotation);resize();anchorUI();showXRConnection('VR session ended. Choose Enter VR to connect again.');drawPanel();});});
     session.addEventListener('visibilitychange',()=>{if(session.visibilityState!=='visible')pauseAudio();});
-    await renderer.xr.setSession(session);if(app.disposed){await session.end();return;}renderer.xr.setFoveation(.4);$('enter-vr').disabled=false;$('enter-vr').textContent='Exit VR';$('vr-quality').disabled=true;renderer.setAnimationLoop(frame);setTimeout(()=>{if(app.session!==session||app.disposed)return;if(app.mode==='stars')placeHeadAt(starsGroup.position);anchorUI();},250);$('vr-setup').open=false;drawPanel();
-  }catch(e){if(session)await session.end().catch(()=>{});app.session=null;$('enter-vr').disabled=false;error(new Error('VR session could not start: '+e.message));}
+    await renderer.xr.setSession(session);if(app.disposed){await session.end();return;}if(app.session!==session)return;renderer.xr.setFoveation(.4);renderer.setAnimationLoop(frame);setTimeout(()=>{if(app.session!==session||app.disposed)return;if(app.mode==='stars')placeHeadAt(starsGroup.position);anchorUI();},250);$('vr-setup').open=false;xrConnection.supported=true;showXRConnection('VR connected. Use Exit VR to return to the desktop preview.');drawPanel();
+  }catch(e){if(session)await session.end().catch(()=>{});app.session=null;if(!app.disposed){showXRConnection('VR session could not start: '+e.message+'. Check Quest Link, then choose Enter VR to try again.');error(new Error('VR session could not start: '+e.message));}}
+  finally{clearTimeout(xrConnection.slowTimer);xrConnection.slowTimer=null;xrConnection.pending=false;showXRConnection();}
 }
 function frame(time){
   if(app.disposed||document.hidden&&!renderer.xr.isPresenting)return;advanceFade();syncPose();const dt=previousFrame?(time-previousFrame)/1000:0;previousFrame=time;
@@ -178,7 +216,7 @@ renderer.domElement.addEventListener('pointerup',e=>{if(!drag)return;const click
 renderer.domElement.addEventListener('pointercancel',()=>drag=null);
 renderer.domElement.addEventListener('wheel',e=>{e.preventDefault();if(app.mode==='sky'){$('vr-field').value=clampField(Number($('vr-field').value)*(e.deltaY>0?1.2:1/1.2));clearTimeout(app.zoomTimer);app.zoomTimer=setTimeout(()=>inspect().catch(error),450);}},{passive:false});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){pauseAudio();if(!app.session)renderer.setAnimationLoop(null);}else{previousFrame=0;renderer.setAnimationLoop(frame);}});
-window.addEventListener('pagehide',()=>{app.disposed=true;app.serial++;app.fadeMotion?.resolve();app.fadeMotion=null;clearTimeout(app.autoTimer);clearTimeout(app.zoomTimer);stopAudio();renderer.setAnimationLoop(null);sky.dispose();if(app.session)void app.session.end().catch(()=>{}).finally(()=>renderer.dispose());else renderer.dispose();});
+window.addEventListener('pagehide',()=>{app.disposed=true;disposeXRConnection();app.serial++;app.fadeMotion?.resolve();app.fadeMotion=null;clearTimeout(app.autoTimer);clearTimeout(app.zoomTimer);stopAudio();renderer.setAnimationLoop(null);sky.dispose();if(app.session)void app.session.end().catch(()=>{}).finally(()=>renderer.dispose());else renderer.dispose();});
 
 async function boot(){
   app.config=await get('/api/vr/config');const routes=await get('/api/vr/routes');
@@ -195,7 +233,7 @@ async function boot(){
   $('star-home').onclick=()=>moveInStars(()=>{placeHeadAt(starsGroup.position);anchorUI();}).catch(error);
   $('star-approach').onclick=()=>moveInStars(approachStar).catch(error);
   $('labels').onclick=()=>action('labels');$('recenter').onclick=anchorUI;$('check-vr').onclick=checkXR;$('enter-vr').onclick=enterVR;
-  refreshDestinations();buildMarkers();resize();anchorUI();drawPanel();renderer.setAnimationLoop(frame);void checkXR();
+  refreshDestinations();buildMarkers();resize();anchorUI();drawPanel();renderer.setAnimationLoop(frame);bindXRConnection();void checkXR();
   const params=new URLSearchParams(location.search),id=params.get('survey'),serial=app.serial;await selectSurvey(app.config.surveys.some(s=>s.id===id)?id:'optical');if(serial!==app.serial)return;
   const ra=Number(params.get('ra')),dec=Number(params.get('dec'));if(params.has('ra')&&Number.isFinite(ra)&&ra>=0&&ra<360&&Number.isFinite(dec)&&Math.abs(dec)<=90){face(ra,dec);$('vr-field').value=clampField(params.get('fov'));await sky.focus(ra,dec,Number($('vr-field').value));drawPanel();}
   window.UniverseVR={get state(){return {mode:app.mode,survey:app.survey,session:Boolean(app.session),stops:app.stops.length,detail:Boolean(sky.detailTexture)};}};
