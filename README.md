@@ -206,7 +206,7 @@ Choose **Rubin Observatory · First Look** in **Telescope views**, then use **Ex
 
 This public First Look layer is separate from the later DP2 science data and Rubin's live alerts. DP2 HiPS access through the Rubin Science Platform requires an access token with `read:image`; it is not included in this connection. [Rubin releases](https://rubinobservatory.org/for-scientists/data-products/recent-data-releases), [Rubin API access](https://data.lsst.cloud/api-aspect), [CDS First Look provenance](https://alasky.cds.unistra.fr/Rubin/CDS_P_Rubin_FirstLook/properties).
 
-**Source & freshness** reports the provider's native pixel sampling, maximum tile order, tile size and formats. The COSMOS/Ocean map matches official Rubin Skyviewer at order 11; CDS First Look supports order 12. Tile bytes are retained without resizing. Original-download buttons beneath the survey description link to the largest verified NOIRLab TIFFs, separate from the streamed map:
+**Source & freshness** reports the provider's native pixel sampling, maximum tile order, tile size and formats. The COSMOS/Ocean map matches official Rubin Skyviewer at order 11; CDS First Look supports order 12. Tile bytes are retained without resizing. Original-download buttons beneath the survey description use a verified local TIFF when present, or the publisher's original otherwise. These files are separate from the streamed map:
 
 | Original release | Dimensions | Download size (decimal GB) |
 | --- | --- | --- |
@@ -214,8 +214,17 @@ This public First Look layer is separate from the later DP2 science data and Rub
 | Ocean of Stars | 56,428 × 29,949 | 10.14 |
 | Virgo / Cosmic Treasure Chest | 97,943 × 51,536 | 15.14 |
 | Lagoon & Trifid | 84,000 × 51,500 | 25.96 |
+| Seagull Nebula (ComCam) | 16,185 × 14,875 | 1.44 |
 
-These TIFFs are optional direct downloads, not automatically transferred or passed through Image Lab's 100 MB importer. Native map detail remains available by zooming without downloading each entire TIFF.
+**Library → Downloads → Full-size Rubin originals** lists saved originals, native dimensions, transfer status and their folder. The five files total **62,776,658,772 bytes (62.78 GB)**. They remain in `data/release-originals/rubin/`, outside the evictable map cache and Git, with checksum and provenance sidecars. **Save a copy** exports an already-saved file; it does not fetch the original from the internet again. These TIFFs are not passed through Image Lab's size-limited importer, and saving them does not replace the coordinate-map tiles.
+
+Run `.\.venv\Scripts\python.exe download_rubin_originals.py` to download the set on another installation or resume an interrupted transfer. The downloader uses at most two transfers at once, retains partial files, and resumes only when publisher validators still match. It checks final byte counts and TIFF dimensions and records SHA-256 digests and provenance before publishing completed files. Existing completed downloads are reused. Merely opening the app or its Downloads page does not begin these large transfers. Native map detail remains available by zooming without downloading each entire TIFF.
+
+## Spitzer GLIMPSE360
+
+Choose **Spitzer · GLIMPSE360 infrared panorama** in **Telescope views** to explore the panorama featured in [Spitzer's Aladin viewer](https://www.spitzer.caltech.edu/zoomable/glimpse-aladin#aladin). Its 19 navigation destinations are available as scrollable shortcuts. Known objects use the existing research and narration workflow, including saved stories; generic field labels remain identified only as sky regions.
+
+The map uses the official IRSA HiPS service at its published order 9 and 512-pixel JPEG tiles, cached as you explore. The released mosaic combines several Spitzer surveys, with WISE 12-micron imagery substituted where 8-micron observations were unavailable. It covers the Galactic plane rather than the entire sky, and its colours represent infrared bands. No science cutouts load. The separate large TIFF mosaics on Spitzer's download page are not automatically downloaded with this map. [IRSA map metadata](https://irsa.ipac.caltech.edu/data/hips/Spitzer/GLIMPSE360/properties), [publisher description and TIFF downloads](https://www.spitzer.caltech.edu/explore/glimpse360).
 
 ## SDSS galaxies and MaNGA spectral maps
 

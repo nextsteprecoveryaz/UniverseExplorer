@@ -5,7 +5,7 @@ function destinationSurvey(){return $('#destination-scope')?.value==='all'?'opti
 function destinationCatalog(){
   const id=destinationSurvey(),survey=state.config.surveys?.find(s=>s.id===id);
   if(id==='optical')return state.config.destinations;
-  if(survey?.explore_fields?.length)return survey.explore_fields.map((field,i)=>({...field,id:id+'-field-'+i,research_name:field.name,category:'Published fields',survey:id,field_only:true}));
+  if(survey?.explore_fields?.length)return survey.explore_fields.map((field,i)=>({...field,id:field.id||id+'-field-'+i,research_name:field.research_name||field.name,category:field.category||'Published fields',survey:id,field_only:!(field.researchable===true&&field.object_id)}));
   if(id.startsWith('sdss-')||id==='desi-dr11')return (state.config.sdss_destinations||[]).map(d=>({...d,survey:id}));
   if(['2mass','hydrogen','dust'].includes(id))return state.config.destinations.map(d=>({...d,survey:id}));
   return [];
@@ -21,7 +21,7 @@ function cancelDestinationVisit(){
 }
 function shortcutCurrent(serial,o){return serial===destinationVisit.serial&&mapUI.selected===o&&state.page==='explore'&&state.survey===destinationVisit.survey;}
 function destinationStatus(text){const node=$('#destination-status');if(node)node.textContent=text;}
-function shortcutObject(d){return {...d,id:d.object_id,name:d.name,summary:d.description,featured:false};}
+function shortcutObject(d){return {...d,id:d.object_id,name:d.name,ra:d.object_ra??d.ra,dec:d.object_dec??d.dec,summary:d.description,featured:false};}
 function shortcutMatches(d,query,category){
   const normalize=s=>String(s||'').toLowerCase().replace(/[\s’'·-]+/g,'');
   return (!category||d.category===category)&&normalize([d.name,d.research_name,d.type,d.category].join(' ')).includes(normalize(query));

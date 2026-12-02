@@ -47,6 +47,7 @@ import jobs
 import tour_packages
 import vr
 import release_images
+import rubin_originals
 
 ROOT=Path(__file__).parent
 DATA=ROOT/'data'
@@ -79,6 +80,7 @@ app.include_router(jobs.router)
 app.include_router(tour_packages.router)
 app.include_router(vr.router)
 app.include_router(release_images.router)
+app.include_router(rubin_originals.router)
 app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost','testserver'])
 HEAVY=asyncio.Semaphore(1)
 CLOUD_BUSY=asyncio.Lock()
@@ -95,16 +97,17 @@ SURVEYS=[
    {'name':'Ocean of Stars · Lupus','ra':224.76873,'dec':-39.61698,'fov':3.6,'type':'RUBIN · 2026 RELEASE','description':'Explore Rubin’s Ocean of Stars, a rich Milky Way star field in Lupus. This official color mosaic combines observations through the g, r and i filters.'},
   ],'explore_links':[
    {'name':'Seagull Nebula · October release ↗','url':'https://rubinobservatory.org/gallery/collections/news-images/noirlab2625a','description':'Open the official October 22, 2026 release, including its full-size image downloads. This image is separate from the COSMOS and Ocean of Stars sky map.'},
-   {'name':'COSMOS · original TIFF · 10.09 GB ↗','url':'https://storage.noirlab.edu/media/archives/images/original/noirlab2618a.tif','description':'Publisher original: 55,536 × 30,291 pixels. Downloads the full TIFF; the sky map already streams native-detail tiles.'},
-   {'name':'Ocean of Stars · original TIFF · 10.14 GB ↗','url':'https://storage.noirlab.edu/media/archives/images/original/noirlab2616a.tif','description':'Publisher original: 56,428 × 29,949 pixels. Downloads the full TIFF; the sky map already streams native-detail tiles.'},
+   {'name':'COSMOS · original TIFF · 10.09 GB ↗','url':'/api/rubin-originals/noirlab2618a/download','description':'Publisher original: 55,536 × 30,291 pixels. Uses the verified original saved on this PC when available. Library → Downloads shows its location and status.'},
+   {'name':'Ocean of Stars · original TIFF · 10.14 GB ↗','url':'/api/rubin-originals/noirlab2616a/download','description':'Publisher original: 56,428 × 29,949 pixels. Uses the verified original saved on this PC when available. Library → Downloads shows its location and status.'},
+   {'name':'Seagull · original TIFF · 1.44 GB ↗','url':'/api/rubin-originals/noirlab2625a/download','description':'Publisher original: 16,185 × 14,875 pixels. Rubin ComCam commissioning image. Library → Downloads shows its location and status.'},
   ]},
  {'id':'rubin-first-look','name':'Rubin Observatory · First Look','tag':'2025 · OPTICAL','url':'https://alasky.cds.unistra.fr/Rubin/CDS_P_Rubin_FirstLook','group':'Telescope views','description':'Rubin First Look color images released June 23, 2025, projected by CDS. Coverage is limited to the Lagoon / Trifid nebulae and a southern Virgo Cluster field. Choose a field below, then zoom and explore. This public mosaic is separate from DP2 and the live alert stream.','source_url':'https://rubinobservatory.org/for-scientists/data-products/recent-data-releases','credit':'Rubin Observatory / NOIRLab / SLAC / NSF / DOE / AURA; HiPS by CDS','auto_science':False,'rendered_views':False,
   'explore_fields':[
    {'name':'Lagoon & Trifid nebulae','ra':271.602278,'dec':-23.8782252,'fov':6.0,'type':'RUBIN FIRST LOOK','description':'Explore the Lagoon and Trifid nebulae in Rubin Observatory’s published First Look mosaic. Zoom into the image to see its finer detail.'},
    {'name':'Virgo · Cosmic Treasure Chest','ra':186.3,'dec':6.9,'fov':3.4,'type':'RUBIN FIRST LOOK','description':'Explore Rubin Observatory’s Cosmic Treasure Chest image in the southern Virgo Cluster. This field includes Messier 49 and many more distant galaxies.'},
   ],'explore_links':[
-   {'name':'Virgo · original TIFF · 15.14 GB ↗','url':'https://storage.noirlab.edu/media/archives/images/original/noirlab2521a.tif','description':'Publisher original: 97,943 × 51,536 pixels. Full-resolution Cosmic Treasure Chest image.'},
-   {'name':'Lagoon & Trifid · original TIFF · 25.96 GB ↗','url':'https://storage.noirlab.edu/media/archives/images/original/noirlab2521b.tif','description':'Publisher original: 84,000 × 51,500 pixels. Full-resolution Lagoon and Trifid image.'},
+   {'name':'Virgo · original TIFF · 15.14 GB ↗','url':'/api/rubin-originals/noirlab2521a/download','description':'Publisher original: 97,943 × 51,536 pixels. Full-resolution Cosmic Treasure Chest image. Library → Downloads shows its saved location and status.'},
+   {'name':'Lagoon & Trifid · original TIFF · 25.96 GB ↗','url':'/api/rubin-originals/noirlab2521b/download','description':'Publisher original: 84,000 × 51,500 pixels. Full-resolution Lagoon and Trifid image. Library → Downloads shows its saved location and status.'},
   ]},
  {'id':'webb-200','name':'Webb · F200W','tag':'2.0 μm','url':'https://alasky.cds.unistra.fr/JWST/CDS_P_JWST_F200W','group':'Telescope views','description':'JWST F200W near-infrared images (CDS beta mosaic). Broad band includes starlight and other emission; it does not isolate a gas.'},
  {'id':'webb-444','name':'Webb · F444W','tag':'4.4 μm','url':'https://alasky.cds.unistra.fr/JWST/CDS_P_JWST_F444W','group':'Telescope views','description':'JWST F444W infrared images (CDS beta mosaic). Mixed continuum and emission features; not an isolated chemical map.'},
@@ -116,7 +119,66 @@ SURVEYS=[
  {'id':'h2','name':'Webb · molecular H₂ band','tag':'F212N','url':'https://alasky.cds.unistra.fr/JWST/CDS_P_JWST_F212N','group':'Gas & wavelength lenses','description':'JWST F212N includes the 2.12 μm molecular-hydrogen line plus continuum. CDS beta mosaic; sparse coverage. A continuum-subtracted line map is required to isolate H₂ emission.'},
  {'id':'dust','name':'Dust emission · 12 μm','tag':'WISE','url':'https://alasky.cds.unistra.fr/WSSA','group':'Gas & wavelength lenses','description':'WISE WSSA 12 μm diffuse dust map (Meisner & Finkbeiner). Traces dust-related infrared emission, not a single gas species.'},
 ]
+def spitzer_glimpse360_fields():
+    """Publisher navigation positions are Galactic; the app stores ICRS degrees.
+
+    Source: https://www.spitzer.caltech.edu/zoomable/glimpse-aladin (19 onClick
+    gotoPosition/setZoom entries, in its explicitly Galactic coordinate frame).
+    Reuse checked DSS2 object identities without confusing broad camera framing
+    with the catalog position used by the object card and saved research.
+    """
+    from astropy.coordinates import SkyCoord
+    import astropy.units as units
+    from destination_catalog import DESTINATIONS
+    shared={d['id']:d for d in DESTINATIONS}
+    rows=[
+        ('galactic-center','Galactic Center',0.0,0.0,18.0,None),
+        ('trifid','Trifid Nebula',7.0,-0.3,4.5,'trifid'),
+        ('omega','Omega Nebula',15.0,-0.7,2.5,'omega'),
+        ('eagle','Eagle Nebula',17.0,0.81,2.0,'pillars'),
+        ('w44','W44',34.5,-0.4,2.4,None),
+        ('w51','W51',49.2,-0.3,2.4,None),
+        ('cygnus-x','Cygnus X',79.06,0.79,12.0,None),
+        ('heart-soul','Heart & Soul Nebula',135.9,0.85,5.0,None),
+        ('gum-22-25','GUM 22 & 25',268.5,-1.3,2.8,None),
+        ('carina','Carina Nebula',287.6,-0.63,2.8,'carina-nebula'),
+        ('cats-paw',"Cat's Paw Nebula",351.4,0.7,2.1,'cats-paw'),
+        ('galactic-snake','Galactic Snake',11.13,-0.11,1.5,None),
+        ('rcw79','RCW79',308.7,0.629,1.5,None),
+        ('canis-major','Canis Major',223.7,-1.75,2.0,None),
+        ('nebula','Nebula',345.0,1.7,2.12,None),
+        ('maffei-2','Maffei 2',136.49796,-0.3246,0.8816666666666666,None),
+        ('hizss46','HIZSS46',259.44577,0.12545,0.4131666666666666,None),
+        ('eso-560-4','ESO 560-4',237.84,-0.06646,0.4131666666666666,None),
+        ('young-stellar-cluster','Young Stellar Cluster',224.37911,-0.73523,0.9556666666666668,None),
+    ]
+    source='https://www.spitzer.caltech.edu/zoomable/glimpse-aladin#aladin'
+    result=[]
+    for slug,name,longitude,latitude,fov,shared_id in rows:
+        known=shared.get(shared_id,{})
+        position=SkyCoord(l=longitude*units.deg,b=latitude*units.deg,frame='galactic').icrs
+        researchable=slug not in {'canis-major','nebula','young-stellar-cluster'}
+        field={**known,'id':'spitzer-glimpse360-'+slug,'name':name,
+               'ra':float(position.ra.deg),'dec':float(position.dec.deg),'fov':fov,
+               'galactic_l':longitude,'galactic_b':latitude,'coordinate_source_url':source,
+               'survey':'spitzer-glimpse360','type':known.get('type','Spitzer infrared field'),
+               'category':known.get('category','Spitzer landmarks'),'researchable':researchable,
+               'object_id':known.get('object_id','spitzer-glimpse360:'+slug),
+               'research_name':known.get('research_name',name),'catalog':known.get('catalog','Spitzer GLIMPSE360'),
+               'source_url':known.get('source_url',source),
+               'description':f"Explore {name} with the framing published by Spitzer's GLIMPSE360 viewer. Colors represent infrared observations of this field."}
+        if known:
+            field.update(object_ra=known['ra'],object_dec=known['dec'])
+        if not researchable:
+            field['description']+=' The publisher provides this broad field label without a specific catalog identity; explore its labeled objects to research one.'
+        result.append(field)
+    return result
+
+
 SURVEYS.extend([
+ {'id':'spitzer-glimpse360','name':'Spitzer · GLIMPSE360 infrared panorama','tag':'SPITZER · INFRARED','url':'https://irsa.ipac.caltech.edu/data/hips/Spitzer/GLIMPSE360','group':'Telescope views','description':'The GLIMPSE360 infrared Milky Way panorama featured by Spitzer, streamed from the official Caltech/IPAC HiPS service. Explore its 19 original navigation destinations. Native-detail JPEG tiles load as you zoom; coverage follows a narrow Galactic-plane band, about 3% of the sky. The published composite includes WISE 12-micron data where Spitzer 8-micron coverage was unavailable in outer-Galaxy fields. This archival mosaic is not a live exposure.','source_url':'https://www.spitzer.caltech.edu/zoomable/glimpse-aladin#aladin','credit':'NASA / JPL-Caltech / GLIMPSE Team; HiPS: Caltech/IPAC; includes WISE data','auto_science':False,'rendered_views':False,
+  'explore_fields':spitzer_glimpse360_fields(),
+  'explore_links':[{'name':'Original Spitzer panorama ↗','url':'https://www.spitzer.caltech.edu/zoomable/glimpse-aladin#aladin','description':'The publisher’s interactive panorama, navigation and image explanation.'},{'name':'GLIMPSE360 source & downloads ↗','url':'https://www.spitzer.caltech.edu/explore/glimpse360','description':'Publisher information and optional original TIFF downloads. Map browsing streams separate cached sky tiles.'}]},
  {'id':'gaia-dr4','name':'Gaia · DR4 full-colour sky (2026)','tag':'DR4 · 2 DEC 2026','url':'http://127.0.0.1:8765/api/releases/gaia-dr4/hips','local_release':'gaia-dr4','group':'Telescope views','description':'Gaia DR4’s full-colour all-sky image, released 2 December 2026. Local lossless PNG sky tiles are projected from ESA’s largest 16,000 × 8,000 original using its Galactic coordinate metadata. The source image samples 81 arcseconds per pixel at the equator; extra zoom does not add detail. This locally derived display is not an official ESA HiPS or a live camera.','source_url':release_images.GAIA['source_url'],'credit':'ESA/Gaia/DPAC; local HiPS projection by Universe Explorer using CDS Aladin','auto_science':False,'rendered_views':False,
   'explore_fields':[{'name':'Galactic centre · Gaia DR4','ra':266.4051,'dec':-28.936175,'fov':100,'type':'GAIA DR4 · FULL-COLOUR SKY','description':'Explore the Milky Way in ESA’s released Gaia DR4 sky visualisation.'}],
   'explore_links':[{'name':'View original · 128 megapixels ↗','url':'/release-image.html?id=gaia-dr4','description':'Pan and zoom the unchanged 16,000 × 8,000 publisher PNG, including a 1:1 pixel view.'},{'name':'Download original PNG · 193 MB','url':'/api/releases/gaia-dr4/original?download=true','description':'The original 202,718,634-byte ESA PNG, preserved without rescaling.'}]},

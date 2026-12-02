@@ -9,7 +9,7 @@ from typing import Literal
 
 DEFAULT_SURVEY = 'optical'
 ALLOWED_SURVEYS = ('optical', '2mass', 'hydrogen', 'dust')
-SAVED_SURVEYS = (*ALLOWED_SURVEYS, 'desi-dr11', 'rubin-2026', 'rubin-first-look', 'gaia-dr4',
+SAVED_SURVEYS = (*ALLOWED_SURVEYS, 'desi-dr11', 'rubin-2026', 'rubin-first-look', 'gaia-dr4', 'spitzer-glimpse360',
                  'webb-200', 'webb-444', 'hst-ha', 'nitrogen', 'h2', 'cefca-virgo',
                  'sdss-color', 'sdss-g', 'sdss-r', 'sdss-i')
 TourSurvey = Literal['saved', 'optical', '2mass', 'hydrogen', 'dust']

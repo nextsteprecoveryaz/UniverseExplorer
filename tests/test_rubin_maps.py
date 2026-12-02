@@ -67,9 +67,10 @@ def test_rubin_original_downloads_use_verified_fullsize_publisher_files():
     expected=[('rubin-2026','noirlab2618a',55536,30291,'10.09 GB'),
               ('rubin-2026','noirlab2616a',56428,29949,'10.14 GB'),
               ('rubin-first-look','noirlab2521a',97943,51536,'15.14 GB'),
-              ('rubin-first-look','noirlab2521b',84000,51500,'25.96 GB')]
+              ('rubin-first-look','noirlab2521b',84000,51500,'25.96 GB'),
+              ('rubin-2026','noirlab2625a',16185,14875,'1.44 GB')]
     for survey_id,filename,width,height,size in expected:
-        url='https://storage.noirlab.edu/media/archives/images/original/'+filename+'.tif'
+        url='/api/rubin-originals/'+filename+'/download'
         link=next(link for link in surveys[survey_id]['explore_links'] if link['url']==url)
         assert f'{width:,} × {height:,}' in link['description']
         assert size in link['name'] and 'original TIFF' in link['name']
