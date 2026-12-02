@@ -175,6 +175,24 @@ function positionImageMarkers(){
   const rect=$('#aladin-lite-div').getBoundingClientRect();
   $$('.image-sky-marker').forEach(b=>{let p;try{p=state.sky.world2pix(Number(b.dataset.ra),Number(b.dataset.dec));}catch{}const visible=p&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&p[0]>8&&p[1]>8&&p[0]<rect.width-8&&p[1]<rect.height-8;b.hidden=!visible;if(visible){b.style.left=p[0]+'px';b.style.top=p[1]+'px';}});
 }
+function setImageMapEnabled(enabled){
+  journeys.mapEnabled=enabled;
+  $('#image-map-toggle').checked=enabled;
+  $('#image-markers').hidden=!enabled;
+  $('#image-index-card').hidden=!enabled;
+  // Picking a source is also a way to turn image-location markers back on.
+  $('#image-map-source').disabled=false;
+  clearTimeout(journeys.mapTimer);journeys.mapTimer=null;
+  journeys.mapRequest++;
+  if(enabled)refreshImageMap().catch(failure);
+  try{localStorage.setItem('universe-image-map',String(enabled));}catch{}
+}
+function chooseImageMapSource(){
+  // Do not leave the previous mission's markers visible during the new query.
+  journeys.markers=[];$('#image-markers').replaceChildren();
+  setImageMapEnabled(true);
+  renderImageMarkers();
+}
 function initImageJourneys(){
   $('#update-images').onclick=()=>updateImageCollections().catch(failure);
   $('#browse-journeys').onclick=()=>showPage('journeys');$('#journeys-map').onclick=()=>showPage('explore');
@@ -184,8 +202,10 @@ function initImageJourneys(){
   $('#recent-go').onclick=()=>loadRecent(1);$('#recent-mission').onchange=()=>loadRecent(1);$('#recent-field').onchange=()=>{journeys.near=null;loadRecent(1);};$('#recent-search').onkeydown=e=>{if(e.key==='Enter')loadRecent(1);};
   $('#recent-prev').onclick=()=>loadRecent(journeys.recentPage-1);$('#recent-next').onclick=()=>loadRecent(journeys.recentPage+1);
   try{journeys.mapEnabled=localStorage.getItem('universe-image-map')!=='false';}catch{}
-  const setEnabled=enabled=>{journeys.mapEnabled=enabled;$('#image-map-toggle').checked=enabled;$('#image-markers').hidden=!enabled;$('#image-index-card').hidden=!enabled;$('#image-map-source').disabled=!enabled;journeys.mapRequest++;if(enabled)refreshImageMap().catch(failure);try{localStorage.setItem('universe-image-map',String(enabled));}catch{}};
-  $('#image-map-toggle').onchange=e=>setEnabled(e.target.checked);$('#image-map-source').onchange=()=>refreshImageMap().catch(failure);setEnabled(journeys.mapEnabled);
+  $('#image-map-source').title='Choose image-location markers. Selecting a source turns Image locations on; the sky survey stays the same.';
+  $('#image-map-toggle').onchange=e=>setImageMapEnabled(e.target.checked);
+  $('#image-map-source').onchange=chooseImageMapSource;
+  setImageMapEnabled(journeys.mapEnabled);
   const clear=document.createElement('button');clear.id='clear-science-overlay';clear.className='text-button';clear.textContent='× Clear projected FITS';clear.hidden=true;$('.image-map-control').append(clear);clear.onclick=()=>{journeys.projectionSerial++;journeys.overlay?.setOpacity(0);if(state.sky&&journeys.overlay)state.sky.removeImageLayer('selected-science-image');journeys.overlay=null;clear.hidden=true;};
   refreshImageStatus().catch(()=>{ $('#image-index-summary').textContent='Image index unavailable. Restart the local app to load the new endpoints.';});
   setInterval(()=>{if(!document.hidden)refreshImageStatus().catch(()=>{});},4000);
