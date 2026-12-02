@@ -37,6 +37,7 @@ function currentField(){
   return {ra:state.ra,dec:state.dec,fov:state.fov,survey:state.survey};
 }
 function showPage(page){
+  if(page!=='explore'&&typeof atlasPauseBackground==='function')atlasPauseBackground();
   if(page!=='library')globalThis.LibraryUI?.pauseAudio();
   if(page!=='explore'&&typeof closeNotebookMenu==='function')closeNotebookMenu();
   if(page!=='lab')window.ImageLab3D?.close();
@@ -102,6 +103,7 @@ function chooseSurvey(id){
   if(HIDDEN_MAP_SURVEYS.has(id))id='optical';
   const survey=state.config.surveys.find(s=>s.id===id);
   if(!survey)return;
+  if(id!==state.survey&&typeof atlasStopWarmFlight==='function')atlasStopWarmFlight();
   if(typeof cancelDestinationVisit==='function'&&destinationVisit.active&&id!==state.survey)cancelDestinationVisit();
   if(!routePlayer.writing)leaveTourView('Paused · exploring another survey');
   state.survey=id;$('#survey-select').value=id;$('#survey-description').textContent=survey.description;
@@ -113,7 +115,14 @@ function chooseSurvey(id){
   if(survey.credit&&survey.source_url)$('#sky-credit').innerHTML=`${esc(survey.name)} · <a href="${esc(survey.source_url)}" target="_blank" rel="noopener">${esc(survey.credit)} ↗</a> · CDS Aladin / HiPS`;
   if(survey.auto_science===false)atlasClear();
   if(state.sky){
-    try{const layer=state.sky.setBaseImageLayer(atlasSurveyURL(survey));if(typeof bindExplorePixelMapping==='function')bindExplorePixelMapping(id,layer);$('#sky-status').innerHTML='<i></i> '+esc(survey.tag)+' · SKY ATLAS';}
+    try{
+      const url=atlasSurveyURL(survey),current=state.sky.getBaseImageLayer?.();
+      // Aladin creates a new HiPS layer even for the same URL. Keep its loaded
+      // textures when travelling between destinations in the current survey.
+      const layer=current?.url?.replace(/\/$/,'')===url?current:state.sky.setBaseImageLayer(url);
+      if(typeof bindExplorePixelMapping==='function')bindExplorePixelMapping(id,layer);
+      $('#sky-status').innerHTML='<i></i> '+esc(survey.tag)+' · SKY ATLAS';
+    }
     catch(e){failure(e);}
   }
   globalThis.WorkspaceUI?.surveyChanged();

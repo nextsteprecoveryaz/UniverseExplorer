@@ -8,7 +8,7 @@ const source=name=>fs.readFileSync(path.join(__dirname,'../static',name),'utf8')
 function automatic(){
   let release,ready;const queued=new Promise(resolve=>ready=resolve),layers=[],removed=[],nodes=new Map(),view={ra:12,dec:70,fov:.01};
   const $=id=>{if(!nodes.has(id))nodes.set(id,{value:id==='#atlas-opacity'?'85':'both',textContent:'',checked:true,disabled:false});return nodes.get(id);};
-  const c=vm.createContext({$,console,Date,structuredClone,setTimeout:()=>1,clearTimeout(){},URLSearchParams,location:{origin:'http://127.0.0.1:8765'},
+  const c=vm.createContext({$,console,Date,structuredClone,setTimeout:()=>1,clearTimeout(){},URLSearchParams,location:{origin:'http://127.0.0.1:8765'},document:{hidden:false,addEventListener(){}},
     state:{page:'explore',sky:{setOverlayImageLayer:layer=>layers.push(layer),removeImageLayer:id=>removed.push(id)}},
     tourChoice:'optical',tourActive:false,
     currentField:()=>({...view}),api:async()=>({rows:[{id:'123',contains_view_center:true,mission:'JWST',filters:'F200W'}]}),
@@ -167,7 +167,7 @@ test('playing legacy downloads keeps route facts but removes photo previews and 
 test('download controls preserve survey choices and expose no science cutout controls',async()=>{
   const p=automatic(),created=[],requests=[];
   const element=()=>({dataset:{},append(){},before(){},after(){},innerHTML:''});
-  p.c.document={createElement:()=>{const node=element();created.push(node);return node;}};
+  p.c.document={hidden:false,addEventListener(){},createElement:()=>{const node=element();created.push(node);return node;}};
   p.c.localStorage={getItem:()=>null};p.c.busy=async(button,label,fn)=>fn();
   p.c.api=async(url,options)=>{requests.push({url,options});return {cached_only:false,id:'job'};};
   for(const id of ['nav[aria-label="Workspace"]','.sidebar-footer','main','.atlas-cache-bar'])Object.assign(p.$(id),element());

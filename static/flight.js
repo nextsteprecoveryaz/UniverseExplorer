@@ -11,6 +11,7 @@ function flightViewChanged(){
 }
 function flightStatus(text){$('#flight-status').textContent=text;}
 function pauseFlight(text='Stopped · steer to continue'){
+  if(typeof atlasStopWarmFlight==='function')atlasStopWarmFlight();
   if(typeof disarmGamepad==='function')disarmGamepad();
   flight.keys.clear();flight.taps.clear();flight.velocity=[0,0,0,0];flight.cruise=false;
   cancelAnimationFrame(flight.frame);flight.frame=null;flight.last=0;
@@ -22,6 +23,7 @@ function setFlightQuiet(quiet){
   $('#flight-panels').setAttribute('aria-pressed',String(!quiet));$('#flight-panels').textContent=quiet?'Show panels':'Hide panels';
 }
 function exitFlight(){
+  if(typeof atlasStopWarmFlight==='function')atlasStopWarmFlight();
   if(!flight.active)return;
   pauseFlight();flight.active=false;$('#explore-page').classList.remove('flight-active','flight-quiet');
   $('#flight-panel').hidden=true;$('#flight-reticle').hidden=true;$('#flight-toggle').setAttribute('aria-pressed','false');$('#flight-toggle').textContent='✧ Fly';

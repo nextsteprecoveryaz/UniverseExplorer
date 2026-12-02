@@ -104,6 +104,26 @@ test('sparse survey field buttons retain their imagery, leave tours, and do not 
   assert.equal(h.element('#survey-field-buttons').children.length,0);
 });
 
+test('same-survey destinations reuse the loaded HiPS layer while still moving the camera',()=>{
+  const h=harness();
+  h.run("chooseSurvey('optical')");
+  const layer=h.sky.base,loads=h.surveys.length;
+  h.run("flyTo({name:'First',ra:50,dec:10,fov:.2,survey:'optical'});flyTo({name:'Second',ra:60,dec:20,fov:.1,survey:'optical'});");
+  assert.equal(h.sky.base,layer);assert.equal(h.surveys.length,loads);
+  assert.deepEqual(h.sky.getRaDec(),[60,20]);assert.equal(h.sky.fov,.1);
+  assert.equal(h.run('state.survey'),'optical');
+});
+
+test('survey reuse checks the actual layer and restores a mismatched or missing base',()=>{
+  const h=harness();h.run("chooseSurvey('optical')");
+  h.sky.base={url:'http://test.local/api/atlas/surveys/optical/'};
+  let count=h.surveys.length;h.run("chooseSurvey('optical')");assert.equal(h.surveys.length,count);
+  h.sky.base={url:'http://test.local/api/atlas/surveys/2mass'};
+  h.run("chooseSurvey('optical')");assert.equal(h.surveys.length,++count);assert.match(h.sky.base.url,/optical$/);
+  h.sky.base=null;h.run("chooseSurvey('optical')");assert.equal(h.surveys.length,++count);
+  h.run("chooseSurvey('2mass')");assert.equal(h.surveys.length,++count);assert.match(h.sky.base.url,/2mass$/);
+});
+
 test('survey changes cancel the previous narrated visit and refresh the matching destination shelf',()=>{
   const h=harness(),cancelled=[],rendered=[];
   h.context.destinationVisit={active:true};

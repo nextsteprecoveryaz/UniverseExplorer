@@ -14,21 +14,21 @@ function render(info = {}) {
   return host.innerHTML;
 }
 
-test('publisher sampling, maximum order, tile dimensions and formats are displayed with units', () => {
-  const html = render({pixel_scale_degrees: .00005, pixel_scale_source: 'hips_pixel_scale', max_order: 11,
+test('derived sampling, maximum order, tile dimensions and formats are displayed with units', () => {
+  const html = render({pixel_scale_degrees: .20129803194242613 / 3600, pixel_scale_source: 'healpix', max_order: 11,
     hips_tile_width: 512, hips_tile_format: 'jpeg png fits'});
-  assert.match(html, /Native pixel sampling<\/dt><dd>0\.18 arcsec\/pixel/);
+  assert.match(html, /Approximate finest tile sampling<\/dt><dd>0\.2013 arcsec\/pixel/);
   assert.match(html, /Maximum HiPS order<\/dt><dd>11/);
   assert.match(html, /Native tile size<\/dt><dd>512 × 512 pixels/);
   assert.match(html, /Available tile formats<\/dt><dd>JPEG PNG FITS/);
-  assert.doesNotMatch(html, /Approximate native sampling|estimated from/);
+  assert.match(html, /estimated from HiPS order and tile width/);
   assert.match(html, /Native HiPS tiles are served without app downsampling/);
   assert.match(html, /Pixel sampling is not telescope resolving power/);
 });
 
 test('derived sampling is explicitly approximate and order zero remains visible', () => {
   const html = render({pixel_scale_degrees: .20129803194242613 / 3600, pixel_scale_source: 'healpix', max_order: 0, hips_tile_width: 1024});
-  assert.match(html, /Approximate native sampling<\/dt><dd>0\.2013 arcsec\/pixel/);
+  assert.match(html, /Approximate finest tile sampling<\/dt><dd>0\.2013 arcsec\/pixel/);
   assert.match(html, /estimated from HiPS order and tile width/);
   assert.match(html, /Maximum HiPS order<\/dt><dd>0/);
   assert.match(html, /1024 × 1024 pixels/);
@@ -49,6 +49,30 @@ test('missing and malformed metadata stay unknown instead of displaying zero or 
 test('very fine valid sampling never rounds to a misleading zero', () => {
   const html = render({pixel_scale_degrees: 1e-9, pixel_scale_source: 'hips_pixel_scale'});
   assert.match(html, /3\.60e-6 arcsec\/pixel/); assert.doesNotMatch(html, /<dd>0 arcsec/);
+  assert.match(html, /Pixel sampling reported by source/);
+  assert.match(html, /tile geometry unavailable/);
+  assert.doesNotMatch(html, /Approximate finest tile sampling|does not match/);
+});
+
+test('stale DSS2, Webb and H-alpha publisher scales are separate from finest tile sampling', () => {
+  for (const [order, width, reported, arcseconds, display, publishedDisplay] of [
+    [9, 512, .229, .8051921277697045, '0.8052', '824.4'],
+    [14, 512, .229, .025162253992803266, '0.02516', '824.4'],
+    [3, 128, .01431, 206.12918470904435, '206.1', '51.52'],
+  ]) {
+    const html = render({pixel_scale_degrees: arcseconds / 3600, pixel_scale_source: 'healpix',
+      max_order: order, hips_tile_width: width, hips_pixel_scale: reported});
+    assert.ok(html.includes(`Approximate finest tile sampling</dt><dd>${display} arcsec/pixel`));
+    assert.ok(html.includes(`Pixel sampling reported by source</dt><dd>${publishedDisplay} arcsec/pixel`));
+    assert.match(html, /published pixel scale does not match the declared tile layout/);
+  }
+});
+
+test('publisher differences within one percent do not create misleading mismatch notices', () => {
+  for (const reported of [null, NaN, Infinity, -1, 0, .18 / 3600, .181 / 3600]) {
+    const html = render({pixel_scale_degrees: .18 / 3600, pixel_scale_source: 'healpix', hips_pixel_scale: reported});
+    assert.doesNotMatch(html, /Pixel sampling reported by source|does not match/);
+  }
 });
 
 test('new metadata rows do not remove freshness information or inject source strings', () => {
@@ -64,8 +88,10 @@ test('new metadata rows do not remove freshness information or inject source str
 test('Rubin WebP-only and mixed WebP tile formats remain visible', () => {
   for (const formats of ['webp', 'png webp']) {
     const html = render({name: 'Rubin 2026', pixel_scale_degrees: 5.5916119984e-05,
-      pixel_scale_source: 'hips_pixel_scale', max_order: 11, hips_tile_width: 512, hips_tile_format: formats});
+      pixel_scale_source: 'healpix', hips_pixel_scale: 5.5916119984e-05,
+      max_order: 11, hips_tile_width: 512, hips_tile_format: formats});
     assert.ok(html.includes('Available tile formats</dt><dd>' + formats.toUpperCase()));
-    assert.match(html, /0\.2013 arcsec\/pixel/); assert.doesNotMatch(html, /Approximate native sampling/);
+    assert.match(html, /Approximate finest tile sampling<\/dt><dd>0\.2013 arcsec\/pixel/);
+    assert.doesNotMatch(html, /Pixel sampling reported by source|does not match/);
   }
 });

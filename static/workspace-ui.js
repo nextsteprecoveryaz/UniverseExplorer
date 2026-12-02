@@ -124,11 +124,15 @@ globalThis.WorkspaceUI={
     const start=mjd(info.observation_start),end=mjd(info.observation_end);
     const numeric=value=>(typeof value==='number'||typeof value==='string'&&value.trim()!=='')&&Number.isFinite(Number(value))?Number(value):null;
     const scale=numeric(info.pixel_scale_degrees),order=numeric(info.max_order),width=numeric(info.hips_tile_width);
-    const hasScale=scale!==null&&scale>0&&scale<=180,arcseconds=hasScale?scale*3600:null;
-    const sampling=hasScale?(arcseconds<.001?arcseconds.toExponential(2):arcseconds.toLocaleString(undefined,{maximumSignificantDigits:4}))+' arcsec/pixel':null;
+    const hasScale=scale!==null&&scale>0&&scale<=180;
+    const formatSampling=value=>{const arcseconds=value*3600;return(arcseconds<.001?arcseconds.toExponential(2):arcseconds.toLocaleString(undefined,{maximumSignificantDigits:4}))+' arcsec/pixel';};
+    const sampling=hasScale?formatSampling(scale):null;
     const approximate=info.pixel_scale_source==='healpix';
+    const reported=numeric(info.hips_pixel_scale);
+    const differs=hasScale&&approximate&&reported!==null&&reported>0&&reported<=180&&Math.abs(reported/scale-1)>.01;
     const rows=[];
-    if(hasScale)rows.push(`<dt>${approximate?'Approximate native sampling':'Native pixel sampling'}</dt><dd>${esc(sampling)}${approximate?' · estimated from HiPS order and tile width':''}</dd>`);
+    if(hasScale)rows.push(`<dt>${approximate?'Approximate finest tile sampling':'Pixel sampling reported by source'}</dt><dd>${esc(sampling)}${approximate?' · estimated from HiPS order and tile width':' · tile geometry unavailable'}</dd>`);
+    if(differs)rows.push(`<dt>Pixel sampling reported by source</dt><dd>${esc(formatSampling(reported))} · published pixel scale does not match the declared tile layout.</dd>`);
     if(Number.isInteger(order)&&order>=0&&order<=29)rows.push(`<dt>Maximum HiPS order</dt><dd>${order}</dd>`);
     if(Number.isInteger(width)&&width>0&&width<=65536&&(width&(width-1))===0)rows.push(`<dt>Native tile size</dt><dd>${width} × ${width} pixels</dd>`);
     if(typeof info.hips_tile_format==='string'&&/^(?:jpeg|png|fits|tsv|webp)(?: (?:jpeg|png|fits|tsv|webp))*$/.test(info.hips_tile_format)&&info.hips_tile_format.length<=128)rows.push(`<dt>Available tile formats</dt><dd>${esc(info.hips_tile_format.toUpperCase())}</dd>`);

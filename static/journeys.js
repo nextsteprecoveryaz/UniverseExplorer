@@ -102,7 +102,7 @@ function visitObservation(o){
   if(!Number.isFinite(o.s_ra)||!Number.isFinite(o.s_dec)){toast('MAST did not supply usable sky coordinates for this record.',true);return;}
   closeModal();flyTo({name:o.target_name||o.obs_id,ra:o.s_ra,dec:o.s_dec,fov:observationFov(o),survey:'optical',type:o.obs_collection+' · OBSERVED '+mjdDate(o.t_min),description:o.filters+' · '+(o.obs_title||o.obs_id)});
   if(state.sky&&o.s_region){
-    try{if(!journeys.footprint){journeys.footprint=A.graphicOverlay({name:'Selected observation footprint',color:'#ffcf7b',lineWidth:2});state.sky.addOverlay(journeys.footprint);}journeys.footprint.removeAll();journeys.footprint.addFootprints(A.footprintsFromSTCS(o.s_region));}catch{}
+    try{if(!journeys.footprint){journeys.footprint=A.graphicOverlay({name:'Selected observation footprint',color:'#ffcf7b',lineWidth:2});state.sky.addOverlay(journeys.footprint);}journeys.footprint.removeAll();journeys.footprint.addFootprints(A.footprintsFromSTCS(o.s_region));syncImageMapFootprints();}catch{}
   }
 }
 async function projectObservation(o,button){
@@ -147,8 +147,9 @@ async function refreshImageMap(){
   journeys.markers=d.rows;renderImageMarkers();
 }
 function renderImageMarkers(){
-  if(!journeys.mapEnabled)return;
   const root=$('#image-markers'),source=$('#image-map-source').value;
+  root.hidden=!journeys.mapEnabled;
+  if(!journeys.mapEnabled){root.replaceChildren();return;}
   const gallery=source==='both'||source==='flickr'?journeys.galleryMarkers:[];
   const grouped=new Map();
   for(const p of gallery){const key=p.ra.toFixed(3)+':'+p.dec.toFixed(3);if(!grouped.has(key))grouped.set(key,{...p,items:[]});grouped.get(key).items.push(p);}
@@ -175,23 +176,30 @@ function positionImageMarkers(){
   const rect=$('#aladin-lite-div').getBoundingClientRect();
   $$('.image-sky-marker').forEach(b=>{let p;try{p=state.sky.world2pix(Number(b.dataset.ra),Number(b.dataset.dec));}catch{}const visible=p&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&p[0]>8&&p[1]>8&&p[0]<rect.width-8&&p[1]<rect.height-8;b.hidden=!visible;if(visible){b.style.left=p[0]+'px';b.style.top=p[1]+'px';}});
 }
+function syncImageMapFootprints(){
+  const layers=[journeys.footprint,typeof navigationUI!=='undefined'?navigationUI.footprint:null];
+  for(const layer of layers)if(layer){if(journeys.mapEnabled)layer.show();else layer.hide();}
+}
 function setImageMapEnabled(enabled){
-  journeys.mapEnabled=enabled;
+  enabled=Boolean(enabled);journeys.mapEnabled=enabled;
   $('#image-map-toggle').checked=enabled;
   $('#image-markers').hidden=!enabled;
   $('#image-index-card').hidden=!enabled;
-  // Picking a source is also a way to turn image-location markers back on.
+  // The source picker remains usable, but only the switch may enable locations.
   $('#image-map-source').disabled=false;
   clearTimeout(journeys.mapTimer);journeys.mapTimer=null;
   journeys.mapRequest++;
-  if(enabled)refreshImageMap().catch(failure);
+  if(!enabled)$('#image-markers').replaceChildren();
+  syncImageMapFootprints();
+  if(enabled){renderImageMarkers();refreshImageMap().catch(failure);}
   try{localStorage.setItem('universe-image-map',String(enabled));}catch{}
 }
 function chooseImageMapSource(){
   // Do not leave the previous mission's markers visible during the new query.
   journeys.markers=[];$('#image-markers').replaceChildren();
-  setImageMapEnabled(true);
+  journeys.mapRequest++;clearTimeout(journeys.mapTimer);journeys.mapTimer=null;
   renderImageMarkers();
+  if(journeys.mapEnabled)refreshImageMap().catch(failure);
 }
 function initImageJourneys(){
   $('#update-images').onclick=()=>updateImageCollections().catch(failure);
@@ -202,7 +210,7 @@ function initImageJourneys(){
   $('#recent-go').onclick=()=>loadRecent(1);$('#recent-mission').onchange=()=>loadRecent(1);$('#recent-field').onchange=()=>{journeys.near=null;loadRecent(1);};$('#recent-search').onkeydown=e=>{if(e.key==='Enter')loadRecent(1);};
   $('#recent-prev').onclick=()=>loadRecent(journeys.recentPage-1);$('#recent-next').onclick=()=>loadRecent(journeys.recentPage+1);
   try{journeys.mapEnabled=localStorage.getItem('universe-image-map')!=='false';}catch{}
-  $('#image-map-source').title='Choose image-location markers. Selecting a source turns Image locations on; the sky survey stays the same.';
+  $('#image-map-source').title='Choose which image locations to show. Turn on Image locations to display them; the sky survey stays the same.';
   $('#image-map-toggle').onchange=e=>setImageMapEnabled(e.target.checked);
   $('#image-map-source').onchange=chooseImageMapSource;
   setImageMapEnabled(journeys.mapEnabled);

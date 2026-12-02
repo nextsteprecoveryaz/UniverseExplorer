@@ -7,6 +7,7 @@ import hashlib
 import atexit
 import logging
 import time
+from collections import OrderedDict
 from datetime import datetime,timezone
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Literal
@@ -40,15 +41,24 @@ TILE_REFRESH=ThreadPoolExecutor(max_workers=2,thread_name_prefix='tile-refresh')
 TILE_TIMEOUT=httpx.Timeout(18,connect=4,pool=5)
 TILE_MIRROR_SECONDS=120
 TILE_PREFERRED={}
+TILE_MISSING=OrderedDict()
+TILE_MISSING_SECONDS=30
+TILE_MISSING_LIMIT=2048
 LOGGER=logging.getLogger('uvicorn.error')
 # CDS registry mirrors of the same HiPS, verified against creator_did and tile
 # checksums. Keep the canonical URL/cache key even when a mirror supplies bytes.
 TILE_MIRRORS={
-    'https://alasky.cds.unistra.fr/DSS/DSSColor':('https://alaskybis.cds.unistra.fr/DSS/DSSColor',),
+    'https://alasky.cds.unistra.fr/DSS/DSSColor':('https://irsa.ipac.caltech.edu/data/hips/CDS/DSS2/color',),
     'https://alasky.cds.unistra.fr/2MASS/Color':('https://alaskybis.cds.unistra.fr/2MASS/Color',),
-    'https://alasky.cds.unistra.fr/SDSS/DR9/color':('https://alaskybis.cds.unistra.fr/SDSS/DR9/color',),
+    'https://alasky.cds.unistra.fr/SDSS/DR9/color':('https://irsa.ipac.caltech.edu/data/hips/CDS/SDSS/DR9/color',),
     **{'https://alasky.cds.unistra.fr/SDSS/DR9/band-'+band:
        ('https://alaskybis.cds.unistra.fr/SDSS/DR9/band-'+band,) for band in ('g','r','i')},
+}
+# Official CDS registry mirrors, with matching creator/layout and sampled native
+# tile checksums. IRSA SDSS starts at order 3; canonical metadata stays authoritative.
+TILE_MIRROR_IMAGE_MIN_ORDER={
+    'https://alasky.cds.unistra.fr/DSS/DSSColor':0,
+    'https://alasky.cds.unistra.fr/SDSS/DR9/color':3,
 }
 
 def remote_client():
@@ -122,7 +132,10 @@ def read_tile_remote(url):
     sources=[url]
     if canonical:
         suffix=url[len(canonical):]
-        sources.extend(base+suffix for base in TILE_MIRRORS[canonical])
+        minimum=TILE_MIRROR_IMAGE_MIN_ORDER.get(canonical)
+        image_order=re.match(r'/Norder(\d+)/',suffix)
+        if minimum is None or image_order and int(image_order[1])>=minimum:
+            sources.extend(base+suffix for base in TILE_MIRRORS[canonical])
         with TILE_LOCK:
             preferred=TILE_PREFERRED.get(canonical)
             if preferred and preferred['until']>time.monotonic():
@@ -131,11 +144,11 @@ def read_tile_remote(url):
             elif preferred:TILE_PREFERRED.pop(canonical,None)
     for index,source in enumerate(sources):
         try:
-            # Only use a short first attempt when this exact survey has a
-            # verified alternate. Other lenses retain their original patience.
+            # Every interactive tile uses bounded waits. The read timeout is
+            # between chunks, so a continuously streaming large Allsky still works.
             for connection_attempt in range(2):
                 try:
-                    raw,mime=read_remote(source,timeout=TILE_TIMEOUT if canonical else None)
+                    raw,mime=read_remote(source,timeout=TILE_TIMEOUT)
                     break
                 except httpx.RemoteProtocolError:
                     # An idle keep-alive connection may have been closed by
@@ -309,7 +322,15 @@ def rewrite_survey_properties(survey_id,raw):
 
 def fetch_tile(survey_id,part,url,ident,refresh=False):
     """Concurrent map/preview requests for one tile share a single transfer."""
+    missing_key=(str(cache.ROOT),url)
     with TILE_LOCK:
+        expiry=TILE_MISSING.get(missing_key)
+        if expiry is not None:
+            if expiry>time.monotonic():
+                TILE_MISSING.move_to_end(missing_key)
+                response=httpx.Response(404,request=httpx.Request('GET',url))
+                raise httpx.HTTPStatusError('This survey has no tile at this position and resolution.',request=response.request,response=response)
+            TILE_MISSING.pop(missing_key,None)
         pending=TILE_PENDING.get(ident)
         leader=pending is None
         if leader:pending=Future();TILE_PENDING[ident]=pending
@@ -317,9 +338,8 @@ def fetch_tile(survey_id,part,url,ident,refresh=False):
     try:
         # A completed transfer may have filled the cache after this request's
         # first lookup but before it became the leader.
-        with cache.LOCK:
-            item=None if refresh else cache.get(ident)
-            result=(item['path'].read_bytes(),item['mime'],item['metadata']) if item else None
+        cached=None if refresh else cache.read(ident)
+        result=(cached[1],cached[0]['mime'],cached[0]['metadata']) if cached else None
         if result is None:
             raw,mime,retrieval_url=read_tile_remote(url)
             if part=='properties':
@@ -330,6 +350,11 @@ def fetch_tile(survey_id,part,url,ident,refresh=False):
         pending.set_result(result)
         return result
     except BaseException as error:
+        if part.startswith('Norder') and isinstance(error,httpx.HTTPStatusError) and error.response.status_code==404:
+            with TILE_LOCK:
+                TILE_MISSING[missing_key]=time.monotonic()+TILE_MISSING_SECONDS
+                TILE_MISSING.move_to_end(missing_key)
+                while len(TILE_MISSING)>TILE_MISSING_LIMIT:TILE_MISSING.popitem(last=False)
         pending.set_exception(error)
         raise
     finally:
@@ -360,10 +385,9 @@ def survey_tile(survey_id:str,part:str):
         return FileResponse(path,media_type='application/fits' if part.endswith('.fits') else 'image/png',headers={'Cache-Control':'private, max-age=86400','X-Atlas-Cache':'local-original-projection'})
     url=SURVEYS[survey_id]['url']+'/'+part;ident=cache.key('tile:'+url);stale=False
     try:
-        # Copy bytes under the eviction lock before any background replacement.
-        with cache.LOCK:
-            item=cache.get(ident)
-            data=item['path'].read_bytes() if item else None
+        # The bounded hot cache validates the file and batches LRU bookkeeping.
+        cached=cache.read(ident)
+        item,data=cached if cached else (None,None)
         if item:
             mime=item['mime'];metadata=item['metadata']
             age=(datetime.now(timezone.utc)-datetime.fromisoformat(metadata['created_at'])).total_seconds()
@@ -378,6 +402,9 @@ def survey_tile(survey_id:str,part:str):
             'X-Atlas-Retrieval-URL':metadata.get('retrieval_url',metadata.get('source_url',url)),
             'X-Atlas-Cache':'stale' if stale else 'hit' if item else 'miss'})
     except httpx.HTTPStatusError as e:
-        if e.response.status_code==404:raise HTTPException(404,'This survey has no tile at this position and resolution.') from None
+        if e.response.status_code==404:
+            # A temporary coverage miss must not become a permanent browser gap.
+            headers={'Cache-Control':'private, max-age='+str(TILE_MISSING_SECONDS)} if part.startswith('Norder') else None
+            raise HTTPException(404,'This survey has no tile at this position and resolution.',headers=headers) from None
         raise HTTPException(503,'The survey server could not return this tile.') from None
     except Exception as e:raise HTTPException(503,str(e))

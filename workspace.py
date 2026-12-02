@@ -67,7 +67,7 @@ def organize_note(ident:str,body:Organization):
 
 
 def survey_resolution(properties):
-    """Read only declared HiPS dimensions; never assume a missing tile width."""
+    """Derive tile sampling from valid geometry, retaining the publisher's scale."""
     def integer(key, minimum, maximum):
         value=str(properties.get(key,'')).strip()
         if not re.fullmatch(r'[0-9]{1,10}',value):return None
@@ -84,9 +84,11 @@ def survey_resolution(properties):
     if not formats or any(value not in {'jpeg','png','fits','tsv','webp'} for value in formats.split()):formats=None
     sampling=declared
     source='hips_pixel_scale' if declared is not None else None
-    if sampling is None and order is not None and width is not None:
+    if order is not None and width is not None:
         # Square root of HEALPix cell area: an approximate sampling scale,
         # not the telescope PSF, resolving power, or original detector scale.
+        # hips_pixel_scale should describe this grid (HiPS 1.0 section 4.4.1),
+        # but some publishers have stale values. Keep their value separately.
         sampling=math.degrees(math.sqrt(math.pi/3)/(2**order*width))
         source='healpix'
     return {'max_order':order,'hips_tile_width':width,'hips_tile_format':formats,

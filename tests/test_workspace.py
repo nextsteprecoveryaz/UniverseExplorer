@@ -69,13 +69,30 @@ def cached_survey(monkeypatch, text):
     monkeypatch.setattr(atlas,'fetch_tile',forbidden)
 
 
-def test_native_sampling_prefers_explicit_publisher_scale(client,monkeypatch):
+def test_native_sampling_uses_tile_geometry_and_preserves_publisher_scale(client,monkeypatch):
     cached_survey(monkeypatch,'hips_order = 11\nhips_tile_width = 512\nhips_tile_format = jpeg  png fits\nhips_pixel_scale = 5e-5\n')
     result=client.get('/api/workspace/surveys/resolution').json()
     assert result['max_order']==11 and result['hips_tile_width']==512
     assert result['hips_tile_format']=='jpeg png fits'
-    assert result['hips_pixel_scale']==5e-5 and result['pixel_scale_degrees']==5e-5
-    assert result['pixel_scale_source']=='hips_pixel_scale'
+    assert result['hips_pixel_scale']==5e-5
+    assert result['pixel_scale_degrees']*3600==pytest.approx(.20129803194242613)
+    assert result['pixel_scale_source']=='healpix'
+
+
+@pytest.mark.parametrize(('order','width','reported','arcseconds'),[
+    (9,512,.229,.8051921277697045),  # DSS2 metadata has a coarse stale scale.
+    (14,512,.229,.025162253992803266),  # Webb outreach uses the same stale scale.
+    (3,128,.01431,206.12918470904435),  # H-alpha tiles are 128px, not 512px.
+])
+def test_published_scale_mismatch_does_not_override_real_tile_sampling(client,monkeypatch,order,width,reported,arcseconds):
+    text=f'hips_order = {order}\nhips_tile_width = {width}\nhips_pixel_scale = {reported}\n'
+    cached_survey(monkeypatch,text)
+    result=client.get('/api/workspace/surveys/resolution').json()
+    assert result['hips_pixel_scale']==reported
+    assert result['pixel_scale_source']=='healpix'
+    assert result['pixel_scale_degrees']*3600==pytest.approx(arcseconds)
+    stored=atlas_cache.get(atlas_cache.key('tile:https://example.invalid/native/properties'))
+    assert stored['path'].read_text()==text
 
 
 @pytest.mark.parametrize(('width','arcseconds'),[(512,.20129803194242613),(1024,.10064901597121306)])
@@ -144,7 +161,7 @@ hips_pixel_scale = 5.5916119984e-05
     result=client.get('/api/workspace/surveys/resolution').json()
     assert result['hips_tile_format']=='webp'
     assert result['max_order']==11 and result['hips_tile_width']==512
-    assert result['pixel_scale_source']=='hips_pixel_scale'
+    assert result['pixel_scale_source']=='healpix'
     assert result['hips_pixel_scale']==5.5916119984e-05
     assert result['pixel_scale_degrees']*3600==pytest.approx(.2012980319424)
     assert result['tile_release']=='2026-07-22T21:00:10Z'

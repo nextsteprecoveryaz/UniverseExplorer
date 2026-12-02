@@ -34,8 +34,8 @@ async function refreshNearby(){
 function drawNavigationFootprint(region){
   if(!state.sky)return;
   if(navigationUI.footprint){state.sky.removeOverlay(navigationUI.footprint);navigationUI.footprint=null;}
-  if(!region)return;
-  try{const layer=A.graphicOverlay({name:'Guided observation footprint',color:'#efc38b',lineWidth:2});layer.addFootprints(A.footprintsFromSTCS(region));state.sky.addOverlay(layer);navigationUI.footprint=layer;}catch{}
+  if(!region||(typeof journeys!=='undefined'&&!journeys.mapEnabled))return;
+  try{const layer=A.graphicOverlay({name:'Guided observation footprint',color:'#efc38b',lineWidth:2});layer.addFootprints(A.footprintsFromSTCS(region));state.sky.addOverlay(layer);navigationUI.footprint=layer;if(typeof syncImageMapFootprints==='function')syncImageMapFootprints();}catch{}
 }
 function storySourcesMarkup(media){
   const sources=(Array.isArray(media?.story_sources)?media.story_sources:[]).filter(s=>s&&typeof s.url==='string'&&/^https:\/\/[^\s]+$/i.test(s.url)&&typeof s.title==='string');
@@ -48,7 +48,7 @@ async function inspectNavigationMedia(m){
     if(m.kind==='gallery')openGalleryPhoto(await api('/api/gallery/photos/'+m.id));
     else if(m.kind==='mast')openRecentObservation(await api('/api/recent/observations/'+m.id));
     else if(m.kind==='cefca')modal(m.title,`<p>${esc(m.description)}</p>${storySourcesMarkup(m)}<p class="small muted">${esc(m.credit)} · JAST80 / T80Cam</p><p>RA ${Number(m.ra).toFixed(6)}° · Dec ${Number(m.dec).toFixed(6)}°</p><a class="button" href="${esc(m.source_url)}" target="_blank" rel="noopener">Read the original Spanish guide ↗</a>`);
-    else{setNearbyVisible(false);toggleMapping(true);showObjectDetail(m);}
+    else{setNearbyVisible(false);showObjectDetail(m);}
   }catch(e){failure(e);}
 }
 function showTourStopDetails(m){

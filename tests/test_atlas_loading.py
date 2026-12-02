@@ -1,5 +1,9 @@
 """Loading guarantees: shared transfers, prompt cached reads, durable cache quotas."""
 import threading
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -19,6 +23,7 @@ def isolated_cache(tmp_path,monkeypatch):
     monkeypatch.setattr(atlas,'TILE_PENDING',{})
     monkeypatch.setattr(atlas,'TILE_REFRESHING',set())
     monkeypatch.setattr(atlas,'TILE_PREFERRED',{})
+    monkeypatch.setattr(atlas,'TILE_MISSING',atlas.OrderedDict())
     with ThreadPoolExecutor(max_workers=2) as workers:
         monkeypatch.setattr(atlas,'TILE_REFRESH',workers)
         yield workers
@@ -109,6 +114,147 @@ def test_missing_upstream_tile_reports_no_coverage(isolated_cache,monkeypatch):
     assert r.status_code==404 and 'no tile' in r.json()['detail']
     assert atlas.TILE_PENDING=={}
     assert len(calls)==1  # Genuine missing coverage must not become a mirror retry.
+
+
+def test_hot_tile_hits_avoid_database_writes_and_return_independent_metadata(isolated_cache,monkeypatch):
+    ident=cache.key('hot-tile');pixels=b'unchanged native image bytes'
+    metadata={'created_at':'2026-12-02T00:00:00+00:00','source_url':'https://example.test/tile','nested':{'label':'original'}}
+    cache.put(ident,pixels,'image/png',metadata)
+    monkeypatch.setattr(cache,'connect',lambda:pytest.fail('Hot reads must not open or update SQLite'))
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        results=list(workers.map(lambda _:cache.read(ident),range(64)))
+    assert all(data==pixels for item,data in results)
+    results[0][0]['metadata']['nested']['label']='modified by caller'
+    assert cache.read(ident)[0]['metadata']['nested']['label']=='original'
+    assert cache.TOUCHES[ident]>0
+
+
+def test_hot_cache_is_bounded_and_evicted_memory_still_loads_exact_disk_bytes(isolated_cache,monkeypatch):
+    monkeypatch.setattr(cache,'HOT_LIMIT',20);monkeypatch.setattr(cache,'HOT_MAX_ITEMS',2)
+    ids=[cache.key(str(i)) for i in range(3)]
+    for index,ident in enumerate(ids):cache.put(ident,bytes([index])*10,'image/png')
+    assert len(cache.HOT)<=2 and cache.HOT_BYTES<=20
+    assert ids[0] not in cache.HOT
+    assert cache.read(ids[0])[1]==b'\x00'*10
+    assert len(cache.HOT)<=2 and cache.HOT_BYTES<=20
+    cache.put(cache.key('large'),b'Z'*21,'image/png')
+    assert cache.key('large') not in cache.HOT
+
+
+def test_hot_lru_touches_are_flushed_before_quota_eviction(isolated_cache,monkeypatch):
+    monkeypatch.setattr(cache,'LIMIT',20)
+    first,second,third=[cache.key(x) for x in ('first','second','third')]
+    cache.put(first,b'A'*10,'image/png');cache.put(second,b'B'*10,'image/png')
+    assert cache.read(first)[1]==b'A'*10
+    cache.put(third,b'C'*10,'image/png')
+    assert cache.read(first)[1]==b'A'*10 and cache.read(third)[1]==b'C'*10
+    assert cache.read(second) is None and second not in cache.HOT
+    assert cache.status()['bytes']==20
+
+
+def test_hot_cache_detects_file_removal_and_never_fetches_in_cached_only_mode(isolated_cache,monkeypatch):
+    part='Norder1/Dir0/Npix1.jpg';url=atlas.SURVEYS['optical']['url']+'/'+part
+    ident=cache.key('tile:'+url)
+    cache.put(ident,b'cached bytes','image/jpeg',{'created_at':'2026-12-02T00:00:00+00:00'})
+    assert cache.read(ident)[1]==b'cached bytes'
+    cache.path(ident).unlink()
+    monkeypatch.setattr(atlas,'CACHED_ONLY',True)
+    monkeypatch.setattr(atlas,'remote_client',lambda:pytest.fail('Cached-only mode must not fetch deleted tiles'))
+    with TestClient(app) as client:
+        response=client.get('/api/atlas/surveys/optical/'+part)
+    assert response.status_code==503 and ident not in cache.HOT
+
+
+def test_hot_cache_tracks_atomic_replacement_and_file_size_changes(isolated_cache):
+    ident=cache.key('replacement')
+    cache.put(ident,b'old','image/png',{'version':1})
+    assert cache.read(ident)[1]==b'old'
+    # Simulate another app process committing a normal cache replacement.
+    temporary=cache.path(ident).with_suffix('.external-test')
+    temporary.write_bytes(b'new version')
+    os.replace(temporary,cache.path(ident))
+    with cache.LOCK,cache.connect() as connection:
+        connection.execute('UPDATE files SET size=?,metadata=? WHERE id=?',(11,json.dumps({'version':2}),ident))
+    item,data=cache.read(ident)
+    assert data==b'new version' and item['metadata']=={'version':2}
+    cache.path(ident).write_bytes(b'corrupted-length')
+    assert cache.read(ident) is None
+
+
+def test_mutable_input_cannot_change_hot_cached_pixels_after_saving(isolated_cache):
+    ident=cache.key('mutable-input');pixels=bytearray(b'original pixels')
+    cache.put(ident,pixels,'image/png')
+    pixels[:]=b'changed pixels!'
+    assert cache.read(ident)[1]==b'original pixels'
+    assert cache.path(ident).read_bytes()==b'original pixels'
+
+
+def test_pending_recency_can_flush_without_changing_saved_pixels(isolated_cache):
+    ident=cache.key('pending-recency');cache.put(ident,b'original','image/png')
+    cache.read(ident);touched=cache.TOUCHES[ident]
+    cache.flush_pending_touches()
+    with cache.connect() as connection:
+        stored=connection.execute('SELECT used FROM files WHERE id=?',(ident,)).fetchone()[0]
+    assert stored==touched and not cache.TOUCHES
+    assert cache.path(ident).read_bytes()==b'original'
+
+
+def test_failed_database_commit_never_publishes_untracked_hot_pixels(isolated_cache,monkeypatch):
+    ident=cache.key('failed-commit');real_connect=cache.connect
+    @contextmanager
+    def fail_commit():
+        with real_connect() as connection:
+            yield connection
+            connection.rollback()
+            raise sqlite3.OperationalError('Simulated commit failure')
+    with monkeypatch.context() as patch:
+        patch.setattr(cache,'connect',fail_commit)
+        with pytest.raises(sqlite3.OperationalError):cache.put(ident,b'untracked','image/png')
+    assert ident not in cache.HOT
+    assert cache.read(ident) is None
+
+
+def test_temporary_missing_tile_cache_expires_and_new_publisher_coverage_appears(isolated_cache,monkeypatch):
+    part='Norder1/Dir0/Npix1.jpg';url=atlas.SURVEYS['optical']['url']+'/'+part
+    calls=[];available=False
+    def fetch(url,**kwargs):
+        calls.append(url)
+        if not available:httpx.Response(404,request=httpx.Request('GET',url)).raise_for_status()
+        return b'new published coverage','image/jpeg'
+    monkeypatch.setattr(atlas,'read_remote',fetch)
+    with TestClient(app) as client:
+        for _ in range(3):
+            response=client.get('/api/atlas/surveys/optical/'+part)
+            assert response.status_code==404 and response.headers['Cache-Control']=='private, max-age=30'
+        assert len(calls)==1 and cache.status()['files']==0
+        atlas.TILE_MISSING[(str(cache.ROOT),url)]=0;available=True
+        response=client.get('/api/atlas/surveys/optical/'+part)
+    assert response.status_code==200 and response.content==b'new published coverage'
+    assert len(calls)==2
+
+
+@pytest.mark.parametrize('status',[401,403,429,503])
+def test_transient_or_authorization_errors_are_not_negative_cached(isolated_cache,monkeypatch,status):
+    calls=[]
+    def fetch(url,**kwargs):
+        calls.append(url);httpx.Response(status,request=httpx.Request('GET',url)).raise_for_status()
+    monkeypatch.setattr(atlas,'read_remote',fetch)
+    # An unmirrored survey keeps the count independent of failover policy.
+    url='https://example.test/hips/Norder1/Dir0/Npix1.jpg'
+    for _ in range(2):
+        with pytest.raises(httpx.HTTPStatusError):atlas.fetch_tile('test','Norder1/Dir0/Npix1.jpg',url,cache.key(url))
+    assert len(calls)==2 and not atlas.TILE_MISSING
+
+
+def test_negative_tile_cache_is_bounded_and_excludes_metadata(isolated_cache,monkeypatch):
+    monkeypatch.setattr(atlas,'TILE_MISSING_LIMIT',2)
+    def fetch(url,**kwargs):httpx.Response(404,request=httpx.Request('GET',url)).raise_for_status()
+    monkeypatch.setattr(atlas,'read_remote',fetch)
+    for part in ['Norder1/Dir0/Npix1.jpg','Norder1/Dir0/Npix2.jpg','Norder1/Dir0/Npix3.jpg','properties']:
+        url='https://example.test/hips/'+part
+        with pytest.raises(httpx.HTTPStatusError):atlas.fetch_tile('test',part,url,cache.key(url))
+    assert len(atlas.TILE_MISSING)==2
+    assert all(key[1].endswith(('Npix2.jpg','Npix3.jpg')) for key in atlas.TILE_MISSING)
 
 
 def test_tls_failure_recovers_identical_survey_tile_and_remembers_mirror(isolated_cache,monkeypatch,caplog):
@@ -267,7 +413,7 @@ def test_unverified_survey_has_no_invented_mirror_and_pool_timeout_is_not_host_f
     assert len(calls)==1
 
 
-def test_fast_tile_timeouts_leave_unmirrored_lenses_and_science_unchanged(isolated_cache,monkeypatch):
+def test_all_interactive_tiles_have_bounded_waits_while_science_timeout_is_unchanged(isolated_cache,monkeypatch):
     requests=[]
     def respond(request):
         requests.append(request)
@@ -278,8 +424,42 @@ def test_fast_tile_timeouts_leave_unmirrored_lenses_and_science_unchanged(isolat
         atlas.read_tile_remote('https://example.test/custom-survey/Norder1/Dir0/Npix1.jpg')
         atlas.read_remote('https://example.test/science-cutout',{'fov':.1})
     assert requests[0].extensions['timeout']=={'connect':4,'read':18,'write':18,'pool':5}
-    assert requests[1].extensions['timeout']=={'connect':12,'read':90,'write':90,'pool':15}
+    assert requests[1].extensions['timeout']=={'connect':4,'read':18,'write':18,'pool':5}
     assert requests[2].extensions['timeout']=={'connect':12,'read':90,'write':90,'pool':15}
+
+
+@pytest.mark.parametrize('survey,mirror',[
+    ('optical','https://irsa.ipac.caltech.edu/data/hips/CDS/DSS2/color'),
+    ('sdss-color','https://irsa.ipac.caltech.edu/data/hips/CDS/SDSS/DR9/color'),
+])
+def test_verified_irsa_image_fallback_keeps_canonical_cache_identity(isolated_cache,monkeypatch,survey,mirror):
+    canonical=atlas.SURVEYS[survey]['url'];part='Norder9/Dir10000/Npix10001.jpg';calls=[]
+    assert atlas.TILE_MIRRORS[canonical]==(mirror,)
+    def fetch(url,**kwargs):
+        calls.append(url)
+        if url.startswith(canonical+'/'):raise httpx.ConnectTimeout('primary unavailable')
+        assert url==mirror+'/'+part
+        return b'original registered survey pixels','image/jpeg'
+    monkeypatch.setattr(atlas,'read_remote',fetch)
+    response=atlas.survey_tile(survey,part)
+    assert response.body==b'original registered survey pixels'
+    assert calls==[canonical+'/'+part,mirror+'/'+part]
+    item=cache.get(cache.key('tile:'+canonical+'/'+part))
+    assert item['metadata']['source_url']==canonical+'/'+part
+    assert item['metadata']['retrieval_url']==mirror+'/'+part
+
+
+@pytest.mark.parametrize('survey,part',[
+    ('optical','properties'),('sdss-color','properties'),
+    ('sdss-color','Norder0/Dir0/Npix1.jpg'),('sdss-color','Norder2/Allsky.jpg'),
+])
+def test_irsa_never_substitutes_mismatched_metadata_or_unavailable_lower_orders(isolated_cache,monkeypatch,survey,part):
+    canonical=atlas.SURVEYS[survey]['url'];calls=[]
+    def fetch(url,**kwargs):
+        calls.append(url);raise httpx.ConnectTimeout('primary unavailable')
+    monkeypatch.setattr(atlas,'read_remote',fetch)
+    with pytest.raises(httpx.ConnectTimeout):atlas.read_tile_remote(canonical+'/'+part)
+    assert calls==[canonical+'/'+part]
 
 
 @pytest.mark.parametrize('survey_id,part',[

@@ -49,8 +49,12 @@ test('saved OFF stays off on initialization while the source picker remains usab
   assert.equal(h.settings.get('universe-image-map'), 'false'); assert.equal(h.requests.length, 0);
 });
 
-test('choosing a telescope while OFF enables markers once and requests the chosen filter', async () => {
+test('choosing a telescope while OFF stays off until the switch is explicitly enabled', async () => {
   const h = harness(); h.choose('webb');
+  assert.equal(h.run('journeys.mapEnabled'), false); assert.equal(h.$('#image-map-toggle').checked, false);
+  assert.equal(h.$('#image-markers').hidden, true); assert.equal(h.requests.length, 0);
+  assert.equal(h.settings.get('universe-image-map'), 'false');
+  h.toggle(true);
   assert.equal(h.run('journeys.mapEnabled'), true); assert.equal(h.$('#image-map-toggle').checked, true);
   assert.equal(h.$('#image-markers').hidden, false); assert.equal(h.$('#image-index-card').hidden, false);
   assert.equal(h.$('#image-map-source').disabled, false); assert.equal(h.settings.get('universe-image-map'), 'true');
@@ -63,7 +67,7 @@ test('choosing a telescope while OFF enables markers once and requests the chose
 });
 
 test('turning OFF cancels scheduled refresh and rejects a pending marker response', async () => {
-  const h = harness(); h.choose('webb'); h.run('journeys.mapTimer = 77'); h.toggle(false);
+  const h = harness(); h.choose('webb'); h.toggle(true); h.run('journeys.mapTimer = 77'); h.toggle(false);
   assert.ok(h.cancelled.includes(77)); assert.equal(h.run('journeys.mapTimer'), null);
   h.requests[0].resolve({rows: [marker('too-late', 'webb')]}); await flush();
   assert.equal(h.run('journeys.markers.length'), 0); assert.equal(h.$('#image-markers').hidden, true);
@@ -72,6 +76,7 @@ test('turning OFF cancels scheduled refresh and rejects a pending marker respons
 
 test('rapid filter changes clear old markers and only render the latest response', async () => {
   const h = harness();
+  h.toggle(true); h.requests[0].resolve({rows: []}); await flush(); h.requests.length=0;
   h.run('journeys.markers = [{id:"old-hubble",ra:150,dec:3,count:1,webb:0,hubble:1}]');
   h.$('#image-markers').innerHTML = 'stale Hubble marker';
   h.choose('webb'); assert.equal(h.run('journeys.markers.length'), 0);
@@ -84,10 +89,10 @@ test('rapid filter changes clear old markers and only render the latest response
   assert.doesNotMatch(h.$('#image-markers').innerHTML, /image-sky-marker webb/);
 });
 
-test('Flickr selection enables its cached markers without an archive request or old archive markers', async () => {
+test('Flickr selection while enabled uses cached markers without old archive markers', async () => {
   const h = harness();
   h.run('journeys.galleryMarkers = [{id:"gallery-one",title:"NASA target",ra:150,dec:3}]');
-  h.choose('webb'); h.choose('flickr');
+  h.choose('webb'); h.toggle(true); h.choose('flickr');
   assert.equal(h.requests.length, 1, 'Flickr selection must not issue a recent-map query');
   assert.match(h.$('#image-markers').innerHTML, /image-sky-marker flickr/);
   h.requests[0].resolve({rows: [marker('stale-webb', 'webb')]}); await flush();
@@ -99,7 +104,7 @@ test('changing marker sources preserves the base survey, view, research card and
   const h = harness(), sky = h.state.sky;
   const before = JSON.stringify({page: h.state.page, survey: h.state.survey, ra: h.state.ra, dec: h.state.dec, fov: h.state.fov,
     card: {html: h.card.innerHTML, hidden: h.card.hidden}, narration: h.narration});
-  h.choose('hubble'); h.requests[0].resolve({rows: []}); await flush(); h.toggle(false); h.choose('flickr');
+  h.choose('hubble'); h.toggle(true); h.requests[0].resolve({rows: []}); await flush(); h.toggle(false); h.choose('flickr');
   assert.equal(h.state.sky, sky);
   assert.equal(JSON.stringify({page: h.state.page, survey: h.state.survey, ra: h.state.ra, dec: h.state.dec, fov: h.state.fov,
     card: {html: h.card.innerHTML, hidden: h.card.hidden}, narration: h.narration}), before);
@@ -109,10 +114,36 @@ test('changing marker sources preserves the base survey, view, research card and
 test('a pending gallery response uses the currently selected filter', async () => {
   const h = harness();
   const gallery = h.context.loadGalleryMarkers(); assert.equal(h.requests[0].url, '/api/gallery/map');
-  h.choose('hubble');
+  h.choose('hubble'); h.toggle(true);
   h.requests[0].resolve({rows: [{id: 'gallery-one', title: 'NASA target', ra: 150, dec: 3}]}); await gallery;
   assert.doesNotMatch(h.$('#image-markers').innerHTML, /image-sky-marker flickr/);
   h.requests[1].resolve({rows: [marker('hubble-current', 'hubble')]}); await flush();
   h.choose('flickr'); assert.match(h.$('#image-markers').innerHTML, /image-sky-marker flickr/);
   assert.doesNotMatch(h.$('#image-markers').innerHTML, /image-sky-marker hubble/);
+});
+
+test('OFF clears existing buttons and remains authoritative after late gallery data and source changes', async () => {
+  const h = harness(); h.choose('flickr');
+  h.run('journeys.galleryMarkers = [{id:"gallery-one",title:"NASA target",ra:150,dec:3}]');
+  h.toggle(true); assert.match(h.$('#image-markers').innerHTML, /NASA target/);
+  const gallery = h.context.loadGalleryMarkers();
+  h.toggle(false); assert.equal(h.$('#image-markers').innerHTML, '');
+  h.requests[0].resolve({rows:[{id:'late',title:'Late gallery',ra:150,dec:3}]}); await gallery;
+  for(const source of ['both','webb','hubble','flickr']) {
+    h.choose(source); h.run('renderImageMarkers(); onImageSkyChanged(); positionImageMarkers();');
+    assert.equal(h.$('#image-markers').hidden,true); assert.equal(h.$('#image-markers').innerHTML,'');
+    assert.equal(h.$('#image-map-toggle').checked,false); assert.equal(h.run('journeys.mapEnabled'),false);
+  }
+  assert.equal(h.requests.length,1); assert.equal(h.settings.get('universe-image-map'),'false');
+});
+
+test('image locations switch also hides both selected and tour footprints without altering narration', () => {
+  const h=harness();
+  h.run('journeys.footprint={visible:true,show(){this.visible=true},hide(){this.visible=false}}; const navigationUI={footprint:{visible:true,show(){this.visible=true},hide(){this.visible=false}}};');
+  h.toggle(false);
+  assert.equal(h.run('journeys.footprint.visible'),false); assert.equal(h.run('navigationUI.footprint.visible'),false);
+  assert.equal(h.narration.playing,true); assert.equal(h.narration.currentTime,42);
+  h.choose('flickr'); assert.equal(h.run('journeys.footprint.visible'),false);
+  h.toggle(true);
+  assert.equal(h.run('journeys.footprint.visible'),true); assert.equal(h.run('navigationUI.footprint.visible'),true);
 });

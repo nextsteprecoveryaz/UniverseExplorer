@@ -1,6 +1,7 @@
 'use strict';
-const atlasUI={enabled:false,busy:false,timer:null,serial:0,layer:null,loaded:null,lastAttempt:null,cachedOnly:false,prefetched:new Set(),prefetchTimer:null,detailPriority:true,pack:null,packLayer:null,packIndex:-1,packSurvey:null,packRoute:null,packSource:null,packRequest:0,autoPack:null,warm:null,warmSurvey:null,warmAt:0};
-function atlasMapBusy(){return atlasUI.detailPriority&&(globalThis.SkyReadiness?.busy(state.sky)??state.sky?.isStillActive?.());}
+const atlasUI={enabled:false,busy:false,timer:null,serial:0,layer:null,loaded:null,lastAttempt:null,cachedOnly:false,prefetched:new Set(),prefetchTimer:null,backgroundSerial:0,detailPriority:true,pack:null,packLayer:null,packIndex:-1,packSurvey:null,packRoute:null,packSource:null,packRequest:0,autoPack:null,warm:null,warmSurvey:null,warmAt:0,warmIdleTimer:null};
+function atlasVisibleTilesPending(){return (globalThis.SkyReadiness?.status?.(state.sky,{quiet:0})?.pending||0)>0;}
+function atlasMapBusy(){return atlasVisibleTilesPending()||(atlasUI.detailPriority&&(globalThis.SkyReadiness?.busy(state.sky)??state.sky?.isStillActive?.()));}
 function atlasTourMode(){return typeof tourSkyMode==='function'?tourSkyMode():tourSkySurvey();}
 function atlasSurveyURL(s){return location.origin+'/api/atlas/surveys/'+s.id;}
 function atlasSurveyAllows(survey,capability){return state.config?.surveys?.find(s=>s.id===survey)?.[capability]!==false;}
@@ -15,30 +16,46 @@ function onAtlasViewChanged(){
   if(state.page!=='explore')return;
   try{atlasWarmFlight();}catch(e){$('#atlas-prefetch').checked=false;toast('Preloading paused: '+e.message,true);}
 }
+function atlasStopWarmFlight(){
+  clearTimeout(atlasUI.warmIdleTimer);atlasUI.warmIdleTimer=null;
+  // Aladin has no public destroy API and keeps a RAF loop after its div is
+  // detached. Removing the isolated browsing context releases that loop too.
+  atlasUI.warm?.frame.remove();atlasUI.warm=null;atlasUI.warmSurvey=null;atlasUI.warmAt=0;
+}
+function atlasPauseBackground(){
+  atlasStopWarmFlight();clearTimeout(atlasUI.prefetchTimer);atlasUI.prefetchTimer=null;atlasUI.backgroundSerial++;
+}
 function atlasWarmFlight(){
-  // Offscreen viewers share download slots with the visible map. Keep those slots
-  // available for detail by default; ahead-of-flight warming remains optional.
-  if(atlasUI.detailPriority||tourSurveyActive())return;
-  if(!flight.active||!flight.camera||atlasUI.cachedOnly||!$('#atlas-prefetch').checked||Date.now()-atlasUI.warmAt<2000||flight.velocity.every(v=>Math.abs(v)<.02))return;
-  atlasUI.warmAt=Date.now();
+  // Warming is optional and never starts while visible tiles are downloading.
+  // Motion's settle timer is deliberately excluded: it stays busy during flight.
+  if(atlasUI.detailPriority||tourSurveyActive()||document.hidden||state.page!=='explore'||!flight.active||!flight.camera||atlasUI.cachedOnly||!$('#atlas-prefetch').checked){atlasStopWarmFlight();return;}
+  if(!state.sky||atlasVisibleTilesPending()){atlasStopWarmFlight();return;}
+  if(Date.now()-atlasUI.warmAt<2000||flight.velocity.every(v=>Math.abs(v)<.02))return;
+  const source=state.config.surveys.find(s=>s.id===state.survey);if(!source)return;
+  const visible=$('#aladin-lite-div'),width=visible.clientWidth,height=visible.clientHeight;if(!(width>0&&height>0))return;
   const fov=state.sky.getFov()[0],rate=Math.max(.0002,fov)*.5;
   const pose=FlightMath.orientation(FlightMath.turn(flight.camera,flight.velocity[0]*rate,flight.velocity[1]*rate,flight.velocity[3]*35));
   const nextFov=FlightMath.zoom(fov,flight.velocity[2]*.85,1);
+  if(atlasUI.warm&&atlasUI.warmSurvey!==state.survey)atlasStopWarmFlight();
+  atlasUI.warmAt=Date.now();
   if(!atlasUI.warm){
-    const shell=document.createElement('div');shell.className='atlas-preloader-shell';shell.setAttribute('aria-hidden','true');shell.inert=true;
-    shell.style.width=$('#aladin-lite-div').clientWidth+'px';shell.style.height=$('#aladin-lite-div').clientHeight+'px';
-    const host=document.createElement('div');host.id='atlas-flight-preloader';shell.append(host);document.body.append(shell);
-    atlasUI.warm=A.aladin('#atlas-flight-preloader',{survey:atlasSurveyURL(state.config.surveys.find(s=>s.id===state.survey)),target:`${pose.ra} ${pose.dec}`,fov:nextFov,projection:'TAN',showStatusBar:false,showLayersControl:false,showGotoControl:false,showShareControl:false,showContextMenu:false});
+    const frame=document.createElement('iframe');frame.className='atlas-preloader-shell';frame.setAttribute('aria-hidden','true');frame.inert=true;frame.tabIndex=-1;frame.title='Background survey tile preloader';frame.style.border='0';
+    const warm={frame,loaded:false,message:null};atlasUI.warm=warm;
+    frame.addEventListener('load',()=>{if(atlasUI.warm!==warm)return;warm.loaded=true;if(warm.message)frame.contentWindow.postMessage(warm.message,location.origin);});
+    frame.src='/atlas-preloader.html';document.body.append(frame);
     atlasUI.warmSurvey=state.survey;
   }
-  if(atlasUI.warmSurvey!==state.survey){atlasUI.warm.setImageSurvey(atlasSurveyURL(state.config.surveys.find(s=>s.id===state.survey)));atlasUI.warmSurvey=state.survey;}
-  atlasUI.warm.gotoRaDec(pose.ra,pose.dec);atlasUI.warm.setFoV(nextFov);atlasUI.warm.setRotation(pose.roll);
+  const warm=atlasUI.warm;warm.frame.style.width=width+'px';warm.frame.style.height=height+'px';
+  warm.message={type:'universe-atlas-warm',survey:source.id,ra:pose.ra,dec:pose.dec,fov:nextFov,roll:pose.roll};
+  if(warm.loaded)warm.frame.contentWindow.postMessage(warm.message,location.origin);
+  clearTimeout(atlasUI.warmIdleTimer);atlasUI.warmIdleTimer=setTimeout(()=>{if(atlasUI.warm===warm)atlasStopWarmFlight();},3500);
 }
 async function awaitAtlasJob(job,stillWanted=()=>true,onProgress=()=>{}){
   while(job.state==='queued'||job.state==='running'){
     if(!stillWanted())return null;
     onProgress(job);
     await new Promise(resolve=>setTimeout(resolve,900));
+    if(!stillWanted())return null;
     job=await api('/api/atlas/jobs/'+job.id);
   }
   if(job.state!=='complete')throw new Error(job.error||'Download cancelled.');
@@ -48,18 +65,19 @@ async function awaitAtlasJob(job,stillWanted=()=>true,onProgress=()=>{}){
 async function loadAutomaticScience(){atlasClear();}
 function atlasPrefetch(route,index){
   clearTimeout(atlasUI.prefetchTimer);
-  if(atlasUI.cachedOnly||!$('#atlas-prefetch').checked||route.kind!=='waypoints')return;
+  if(document.hidden||state.page!=='explore'||atlasUI.cachedOnly||!$('#atlas-prefetch').checked||route.kind!=='waypoints')return;
   if(atlasMapBusy()){
     atlasUI.prefetchTimer=setTimeout(()=>{if(routePlayer.route===route&&routePlayer.index===index&&state.page==='explore')atlasPrefetch(route,index);},500);
     return;
   }
-  const survey=atlasTourMode();
+  const survey=atlasTourMode(),serial=atlasUI.backgroundSerial;
+  const current=()=>serial===atlasUI.backgroundSerial&&!document.hidden&&state.page==='explore'&&routePlayer.route===route&&atlasTourMode()===survey&&!atlasUI.cachedOnly&&$('#atlas-prefetch').checked;
   for(const savedStop of route.stops.slice(index+1,index+3)){
     const stop=tourSurveyView(savedStop);
     if(!atlasSurveyAllows(stop.survey,'rendered_views'))continue;
     const key=JSON.stringify([stop.ra,stop.dec,stop.fov,stop.survey]);if(atlasUI.prefetched.has(key))continue;
     atlasUI.prefetched.add(key);if(atlasUI.prefetched.size>200)atlasUI.prefetched.delete(atlasUI.prefetched.values().next().value);
-    jsonPost('/api/atlas/view',Object.fromEntries(['ra','dec','fov','survey','projection','roll'].filter(k=>stop[k]!==undefined).map(k=>[k,stop[k]]))).then(job=>awaitAtlasJob(job,()=>atlasTourMode()===survey)).catch(()=>atlasUI.prefetched.delete(key));
+    jsonPost('/api/atlas/view',Object.fromEntries(['ra','dec','fov','survey','projection','roll'].filter(k=>stop[k]!==undefined).map(k=>[k,stop[k]]))).then(job=>awaitAtlasJob(job,current)).then(result=>{if(!result)atlasUI.prefetched.delete(key);}).catch(()=>atlasUI.prefetched.delete(key));
   }
 }
 async function atlasShowPackView(route,index){
@@ -98,7 +116,7 @@ function atlasRetirePreview(layer,attempt=0){
   state.sky.removeImageLayer('downloaded-tour-view');atlasUI.packLayer=null;
   atlasMessage(busy?'Prepared view released · survey tiles continue loading.':'Detailed survey tiles ready · prepared view released.');
 }
-function atlasStopPack(){clearTimeout(atlasUI.prefetchTimer);atlasUI.packRequest++;if(atlasUI.packLayer)state.sky?.removeImageLayer('downloaded-tour-view');atlasUI.packLayer=null;atlasUI.pack=null;atlasUI.packIndex=-1;atlasUI.packSurvey=null;atlasUI.packRoute=null;atlasUI.packSource=null;}
+function atlasStopPack(){atlasPauseBackground();atlasUI.packRequest++;if(atlasUI.packLayer)state.sky?.removeImageLayer('downloaded-tour-view');atlasUI.packLayer=null;atlasUI.pack=null;atlasUI.packIndex=-1;atlasUI.packSurvey=null;atlasUI.packRoute=null;atlasUI.packSource=null;}
 async function loadAtlasDownloads(){
   globalThis.RubinOriginalsUI?.load();
   const [d,r]=await Promise.all([api('/api/atlas/status'),api('/api/navigation/routes')]);atlasUI.cachedOnly=d.cached_only;
@@ -123,6 +141,7 @@ async function playAtlasPack(pack){
   await startRouteDocument(route,pack);
 }
 function initAtlas(){
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)atlasPauseBackground();});
   try{atlasUI.detailPriority=localStorage.getItem('universe-atlas-detail-priority')!=='false';}catch{}
   api('/api/atlas/status').then(d=>{atlasUI.cachedOnly=d.cached_only;}).catch(()=>{});
   const nav=document.createElement('button');nav.className='nav-item';nav.textContent='◫ Compare lenses';nav.dataset.page='compare';nav.onclick=()=>showPage('compare');$('nav[aria-label="Workspace"]').append(nav);
@@ -132,9 +151,10 @@ function initAtlas(){
   const priority=document.createElement('label');priority.className='atlas-check';priority.hidden=true;priority.innerHTML='<input id="atlas-detail-priority" type="checkbox"> Prioritize visible map detail';controls.append(priority);
   priority.title='Give visible survey tiles priority. Ahead-of-flight previews pause; upcoming tour previews wait for the map.';
   $('#atlas-detail-priority').checked=atlasUI.detailPriority;
-  $('#atlas-detail-priority').onchange=e=>{atlasUI.detailPriority=e.target.checked;try{localStorage.setItem('universe-atlas-detail-priority',String(atlasUI.detailPriority));}catch{}onAtlasViewChanged();};
+  $('#atlas-detail-priority').onchange=e=>{atlasUI.detailPriority=e.target.checked;if(atlasUI.detailPriority)atlasPauseBackground();try{localStorage.setItem('universe-atlas-detail-priority',String(atlasUI.detailPriority));}catch{}onAtlasViewChanged();};
   const applyLoadingMode=()=>{
     const mode=$('#atlas-performance-mode').value;atlasUI.detailPriority=mode!=='flight';
+    if(mode!=='flight')atlasPauseBackground();
     $('#atlas-detail-priority').checked=atlasUI.detailPriority;$('#atlas-prefetch').checked=mode!=='current';
     $('#atlas-performance-help').textContent=mode==='flight'?'Warm nearby fields while flying. This shares network bandwidth with the visible map.':mode==='current'?'Download only the view you are exploring. No ahead-of-flight or tour preloading.':'Finish the visible map first, then prepare upcoming tour stops. Ahead-of-flight loading is paused.';
     try{localStorage.setItem('universe-atlas-performance-mode',mode);localStorage.setItem('universe-atlas-detail-priority',String(atlasUI.detailPriority));}catch{}
@@ -149,5 +169,5 @@ function initAtlas(){
   const cacheSettings=document.createElement('div');cacheSettings.className='atlas-download-bar';cacheSettings.innerHTML='<label for="atlas-cache-limit">Map cache on disk</label><select id="atlas-cache-limit">'+[1,4,8,16,32,64].map(n=>`<option value="${n}">${n} GiB</option>`).join('')+'</select><button class="button" id="atlas-cache-save">Save cache size</button><span id="atlas-cache-space" class="small muted"></span>';
   $('.atlas-cache-bar').after(cacheSettings);
   $('#atlas-cache-save').onclick=()=>busy($('#atlas-cache-save'),'Saving…',async()=>{await jsonPost('/api/atlas/cache-settings',{limit_gib:Number($('#atlas-cache-limit').value)});await loadAtlasDownloads();toast('Map cache size saved.');});
-  $('#atlas-cached-only').onchange=async e=>{try{const d=await api('/api/atlas/cached-only?enabled='+e.target.checked,{method:'POST'});atlasUI.cachedOnly=d.cached_only;atlasMessage(d.cached_only?'Cached-only atlas · automatic downloads paused.':'Online atlas · local cache enabled.');}catch(err){e.target.checked=atlasUI.cachedOnly;failure(err);}};
+  $('#atlas-cached-only').onchange=async e=>{try{const d=await api('/api/atlas/cached-only?enabled='+e.target.checked,{method:'POST'});atlasUI.cachedOnly=d.cached_only;if(d.cached_only)atlasPauseBackground();atlasMessage(d.cached_only?'Cached-only atlas · automatic downloads paused.':'Online atlas · local cache enabled.');}catch(err){e.target.checked=atlasUI.cachedOnly;failure(err);}};
 }

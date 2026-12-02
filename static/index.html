@@ -30,18 +30,18 @@
   <script src="/object-research.js?v=workspace-2026-1" defer></script>
   <script src="/destinations.js?v=spitzer-rubin-20261202" defer></script>
   <script src="/object-videos.js?v=workspace-2026-1" defer></script>
-  <script src="/journeys.js?v=image-source-20261202" defer></script>
+  <script src="/journeys.js?v=location-toggle-20261202" defer></script>
   <script src="/photometry.js?v=workspace-2026-1" defer></script>
   <script src="/flight-math.js?v=workspace-2026-1" defer></script>
-  <script src="/flight.js?v=workspace-2026-1" defer></script>
+  <script src="/flight.js?v=map-performance-20261202" defer></script>
   <script src="/route-timeline.js?v=workspace-2026-1" defer></script>
   <script src="/tour-display.js?v=workspace-2026-1" defer></script>
-  <script src="/navigation.js?v=workspace-2026-1" defer></script>
+  <script src="/navigation.js?v=location-toggle-20261202" defer></script>
   <script src="/tour-stories.js?v=workspace-2026-1" defer></script>
   <script src="/narration.js?v=workspace-2026-1" defer></script>
   <script src="/route-player.js?v=workspace-2026-1" defer></script>
   <script src="/rubin-originals.js?v=20261202" defer></script>
-  <script src="/atlas.js?v=spitzer-rubin-20261202" defer></script>
+  <script src="/atlas.js?v=map-performance-20261202" defer></script>
   <script src="/comparison.js?v=workspace-2026-1" defer></script>
   <script src="/spatial-math.js?v=workspace-2026-1" defer></script>
   <script src="/stellar-flight.js?v=workspace-2026-1" defer></script>
@@ -58,12 +58,12 @@
   <script src="/local-gpu.js?v=workspace-2026-1" defer></script>
   <script src="/notebook.js?v=workspace-2026-1" defer></script>
   <link rel="stylesheet" href="/workspace-ui.css?v=vr-desktop-1">
-  <script src="/workspace-ui.js?v=gaia-dr4-20261202" defer></script>
+  <script src="/workspace-ui.js?v=map-performance-20261202" defer></script>
   <script src="/library.js?v=workspace-2026-1" defer></script>
   <script src="/processing-input.js?v=workspace-2026-1" defer></script>
   <script src="/jobs.js?v=workspace-2026-1" defer></script>
   <script src="/tour-preparation.js?v=workspace-2026-1" defer></script>
-  <script src="/app.js?v=workspace-2026-1" defer></script>
+  <script src="/app.js?v=map-performance-20261202" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -110,7 +110,7 @@
       <div id="aladin-lite-div" aria-label="Interactive astronomical sky map"></div>
       <div class="sky-shade"></div>
       <div id="object-markers" class="object-markers" aria-label="Known object markers" hidden></div>
-      <div id="image-markers" class="image-markers" aria-label="Hubble, Webb and NASA image locations"></div>
+      <div id="image-markers" class="image-markers" aria-label="Hubble, Webb and NASA image locations" hidden></div>
       <div class="sky-top"><span id="sky-status" class="pill"><i></i> CONNECTING SKY ATLAS</span><span class="sky-caption">REAL OBSERVATIONS · ICRS SKY MAP</span></div>
       <div class="mapping-control"><button id="overview-button" class="text-button overview-button" aria-label="All sky" aria-pressed="true" title="Return to the all-sky overview">◎ All sky</button><label class="switch-label" title="Show or hide object markers and labels. The open story and narration stay active."><input id="mapping-toggle" type="checkbox" role="switch"><span class="switch-track"></span>Object map</label><label id="mapping-labels-control" class="small" hidden><input id="mapping-labels" type="checkbox" checked> Labels</label><button id="flight-toggle" class="text-button flight-toggle" aria-pressed="false">✧ Fly</button></div>
       <div class="image-map-control"><label class="switch-label"><input id="image-map-toggle" type="checkbox" role="switch" checked><span class="switch-track"></span>Image locations</label><select id="image-map-source" aria-label="Image map source"><option value="both">Hubble + Webb</option><option value="webb">Webb archive</option><option value="hubble">Hubble archive</option><option value="flickr">NASA Webb gallery</option></select><button id="browse-journeys" class="text-button">Browse images ↗</button></div>
