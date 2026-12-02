@@ -42,13 +42,30 @@ def test_new_source_waypoints_default_to_optical_for_sparse_or_unknown_surveys(s
     assert media['survey']==source_survey
 
 
-@pytest.mark.parametrize('survey', ['rubin-2026','rubin-first-look','desi-dr11','sdss-color','cefca-virgo'])
+@pytest.mark.parametrize('survey', ['rubin-2026','rubin-first-look','desi-dr11','sdss-color','cefca-virgo','gaia-dr4'])
 def test_new_saved_waypoints_keep_their_selected_published_survey(survey):
     media={'kind':'featured','id':'target','title':'Target','ra':12,'dec':-30,'survey':survey}
     assert routes.stop_for(media).survey==survey
     original={'stops':[routes.stop_for(media).model_dump()],'track':[]}
     copied=tour_surveys.clone_route(original,'saved')
     assert copied==original and copied is not original
+
+
+def test_saved_gaia_route_preserves_waypoints_recording_and_resume_origin():
+    original={'stops':[{'ra':266.4,'dec':-28.9,'survey':'gaia-dr4','notes':'Galactic centre'}],
+              'track':[{'ra':80,'dec':20,'survey':'gaia-dr4','t':2}],
+              'progress':{'origin':{'ra':10,'dec':30,'survey':'gaia-dr4'}}}
+    before=deepcopy(original)
+    copied=tour_surveys.clone_route(original,'saved')
+    assert copied==before
+    assert copied['stops'][0]['survey']==copied['track'][0]['survey']==copied['progress']['origin']['survey']=='gaia-dr4'
+    copied['stops'][0]['notes']='Changed snapshot'
+    copied['track'][0]['survey']='optical'
+    copied['progress']['origin']['survey']='2mass'
+    assert original==before
+    # The explicit whole-tour override remains independent of saved-survey mode.
+    overridden=tour_surveys.clone_route(original,'optical')
+    assert overridden['stops'][0]['survey']==overridden['track'][0]['survey']==overridden['progress']['origin']['survey']=='optical'
 
 
 def test_mixed_survey_pack_never_substitutes_dss2_for_unrenderable_rubin(isolated,monkeypatch):

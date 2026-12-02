@@ -46,6 +46,7 @@ import processing_inputs
 import jobs
 import tour_packages
 import vr
+import release_images
 
 ROOT=Path(__file__).parent
 DATA=ROOT/'data'
@@ -77,6 +78,7 @@ app.include_router(processing_inputs.router)
 app.include_router(jobs.router)
 app.include_router(tour_packages.router)
 app.include_router(vr.router)
+app.include_router(release_images.router)
 app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost','testserver'])
 HEAVY=asyncio.Semaphore(1)
 CLOUD_BUSY=asyncio.Lock()
@@ -91,11 +93,18 @@ SURVEYS=[
   'explore_fields':[
    {'name':'COSMOS · distant galaxies','ra':150.11736,'dec':3.1991,'fov':2.8,'type':'RUBIN · 2026 RELEASE','description':'Explore Rubin’s COSMOS field in Sextans, a deep view of galaxies beyond the foreground stars of the Milky Way. Imagery is the official Rubin gri color mosaic.'},
    {'name':'Ocean of Stars · Lupus','ra':224.76873,'dec':-39.61698,'fov':3.6,'type':'RUBIN · 2026 RELEASE','description':'Explore Rubin’s Ocean of Stars, a rich Milky Way star field in Lupus. This official color mosaic combines observations through the g, r and i filters.'},
-  ],'explore_links':[{'name':'Seagull Nebula · October release ↗','url':'https://rubinobservatory.org/gallery/collections/news-images/noirlab2625a','description':'Open the official October 22, 2026 release, including its full-size image downloads. This image is separate from the COSMOS and Ocean of Stars sky map.'}]},
+  ],'explore_links':[
+   {'name':'Seagull Nebula · October release ↗','url':'https://rubinobservatory.org/gallery/collections/news-images/noirlab2625a','description':'Open the official October 22, 2026 release, including its full-size image downloads. This image is separate from the COSMOS and Ocean of Stars sky map.'},
+   {'name':'COSMOS · original TIFF · 10.09 GB ↗','url':'https://storage.noirlab.edu/media/archives/images/original/noirlab2618a.tif','description':'Publisher original: 55,536 × 30,291 pixels. Downloads the full TIFF; the sky map already streams native-detail tiles.'},
+   {'name':'Ocean of Stars · original TIFF · 10.14 GB ↗','url':'https://storage.noirlab.edu/media/archives/images/original/noirlab2616a.tif','description':'Publisher original: 56,428 × 29,949 pixels. Downloads the full TIFF; the sky map already streams native-detail tiles.'},
+  ]},
  {'id':'rubin-first-look','name':'Rubin Observatory · First Look','tag':'2025 · OPTICAL','url':'https://alasky.cds.unistra.fr/Rubin/CDS_P_Rubin_FirstLook','group':'Telescope views','description':'Rubin First Look color images released June 23, 2025, projected by CDS. Coverage is limited to the Lagoon / Trifid nebulae and a southern Virgo Cluster field. Choose a field below, then zoom and explore. This public mosaic is separate from DP2 and the live alert stream.','source_url':'https://rubinobservatory.org/for-scientists/data-products/recent-data-releases','credit':'Rubin Observatory / NOIRLab / SLAC / NSF / DOE / AURA; HiPS by CDS','auto_science':False,'rendered_views':False,
   'explore_fields':[
    {'name':'Lagoon & Trifid nebulae','ra':271.602278,'dec':-23.8782252,'fov':6.0,'type':'RUBIN FIRST LOOK','description':'Explore the Lagoon and Trifid nebulae in Rubin Observatory’s published First Look mosaic. Zoom into the image to see its finer detail.'},
    {'name':'Virgo · Cosmic Treasure Chest','ra':186.3,'dec':6.9,'fov':3.4,'type':'RUBIN FIRST LOOK','description':'Explore Rubin Observatory’s Cosmic Treasure Chest image in the southern Virgo Cluster. This field includes Messier 49 and many more distant galaxies.'},
+  ],'explore_links':[
+   {'name':'Virgo · original TIFF · 15.14 GB ↗','url':'https://storage.noirlab.edu/media/archives/images/original/noirlab2521a.tif','description':'Publisher original: 97,943 × 51,536 pixels. Full-resolution Cosmic Treasure Chest image.'},
+   {'name':'Lagoon & Trifid · original TIFF · 25.96 GB ↗','url':'https://storage.noirlab.edu/media/archives/images/original/noirlab2521b.tif','description':'Publisher original: 84,000 × 51,500 pixels. Full-resolution Lagoon and Trifid image.'},
   ]},
  {'id':'webb-200','name':'Webb · F200W','tag':'2.0 μm','url':'https://alasky.cds.unistra.fr/JWST/CDS_P_JWST_F200W','group':'Telescope views','description':'JWST F200W near-infrared images (CDS beta mosaic). Broad band includes starlight and other emission; it does not isolate a gas.'},
  {'id':'webb-444','name':'Webb · F444W','tag':'4.4 μm','url':'https://alasky.cds.unistra.fr/JWST/CDS_P_JWST_F444W','group':'Telescope views','description':'JWST F444W infrared images (CDS beta mosaic). Mixed continuum and emission features; not an isolated chemical map.'},
@@ -108,6 +117,9 @@ SURVEYS=[
  {'id':'dust','name':'Dust emission · 12 μm','tag':'WISE','url':'https://alasky.cds.unistra.fr/WSSA','group':'Gas & wavelength lenses','description':'WISE WSSA 12 μm diffuse dust map (Meisner & Finkbeiner). Traces dust-related infrared emission, not a single gas species.'},
 ]
 SURVEYS.extend([
+ {'id':'gaia-dr4','name':'Gaia · DR4 full-colour sky (2026)','tag':'DR4 · 2 DEC 2026','url':'http://127.0.0.1:8765/api/releases/gaia-dr4/hips','local_release':'gaia-dr4','group':'Telescope views','description':'Gaia DR4’s full-colour all-sky image, released 2 December 2026. Local lossless PNG sky tiles are projected from ESA’s largest 16,000 × 8,000 original using its Galactic coordinate metadata. The source image samples 81 arcseconds per pixel at the equator; extra zoom does not add detail. This locally derived display is not an official ESA HiPS or a live camera.','source_url':release_images.GAIA['source_url'],'credit':'ESA/Gaia/DPAC; local HiPS projection by Universe Explorer using CDS Aladin','auto_science':False,'rendered_views':False,
+  'explore_fields':[{'name':'Galactic centre · Gaia DR4','ra':266.4051,'dec':-28.936175,'fov':100,'type':'GAIA DR4 · FULL-COLOUR SKY','description':'Explore the Milky Way in ESA’s released Gaia DR4 sky visualisation.'}],
+  'explore_links':[{'name':'View original · 128 megapixels ↗','url':'/release-image.html?id=gaia-dr4','description':'Pan and zoom the unchanged 16,000 × 8,000 publisher PNG, including a 1:1 pixel view.'},{'name':'Download original PNG · 193 MB','url':'/api/releases/gaia-dr4/original?download=true','description':'The original 202,718,634-byte ESA PNG, preserved without rescaling.'}]},
  {'id':'cefca-virgo','name':'CEFCA · Virgo Cluster','tag':'JAST80 · T80Cam','url':'https://www.cefca.es/img/aladin/VirgoCluster','group':'CEFCA tours','description':'Virgo Cluster color mosaic observed with JAST80 / T80Cam at the Javalambre Observatory. Coverage is limited to this field. Imagery: CEFCA Foundation. The original CEFCA tour is in Spanish.','source_url':'https://www.cefca.es/divulgacion/tour_cumulo_virgo','credit':'CEFCA Foundation','rendered_views':False,'auto_science':False},
  {'id':'sdss-color','name':'SDSS · galaxy color','tag':'DR9 · OPTICAL','url':'https://alasky.cds.unistra.fr/SDSS/DR9/color','group':'SDSS optical lenses','description':'SDSS DR9 optical imaging, combined from g/r/i bands and projected by CDS. Covers part of the sky. For SkyServer DR20 color cutouts and MaNGA DR17 gas maps, open SDSS galaxies.'},
  *[{'id':'sdss-'+band,'name':'SDSS · '+band+' band','tag':'DR9 · '+band,'url':'https://alasky.cds.unistra.fr/SDSS/DR9/band-'+band,'group':'SDSS optical lenses','description':'SDSS DR9 '+band+' broadband optical imaging through CDS HiPS. Includes continuum and spectral features; this is not an isolated gas-emission map.'} for band in ('g','r','i')],
@@ -250,7 +262,7 @@ def health():
 
 @app.get('/api/config')
 def config():
-    return {'surveys':SURVEYS,'destinations':DESTINATIONS,'sdss_destinations':SDSS_DESTINATIONS,'requested_observation':remote.REQUESTED_OBS,'sources':[
+    return {'surveys':[s for s in SURVEYS if not s.get('local_release') or release_images.map_ready(s['local_release'])],'destinations':DESTINATIONS,'sdss_destinations':SDSS_DESTINATIONS,'requested_observation':remote.REQUESTED_OBS,'sources':[
       {'name':'NASA Space Telescope Live','url':'https://spacetelescopelive.org'},
       {'name':'MAST public archive','url':'https://mast.stsci.edu/portal/Mashup/Clients/Mast/Portal.html'},
       {'name':'CDS Aladin / HiPS','url':'https://aladin.cds.unistra.fr/AladinLite/'},

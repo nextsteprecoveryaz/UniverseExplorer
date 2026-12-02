@@ -103,3 +103,13 @@ test('already-fullscreen keeps the whole document and guide keys do not reach ma
   h.document.fullscreenElement = h.document.documentElement; await h.part('fullscreen').onclick();
   assert.equal(h.calls.fullscreen, 0); assert.equal(guide.open, false); assert.deepEqual(h.state, h.before);
 });
+
+test('the Gaia original-image link is available without changing or pausing the current workspace', () => {
+  const h = harness(); h.ui.installGaiaReleaseLink(); h.ui.installGaiaReleaseLink();
+  const link = h.nodes.get('#open-gaia-release');
+  assert.equal(link.tagName, 'a'); assert.equal(link.className, 'nav-item');
+  assert.equal(link.href, '/release-image.html?id=gaia-dr4'); assert.equal(link.target, '_blank');
+  assert.equal(link.rel, 'noopener noreferrer'); assert.equal(link.textContent, 'Gaia DR4 · full image ↗');
+  assert.equal(link.onclick, undefined); assert.equal(h.host.children.length, 1);
+  assert.deepEqual(h.state, h.before); assert.equal(h.calls.replace.length, 0);
+});

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore an original released astronomy image at its native pixel size.">
+  <title>Original image · Universe Explorer</title>
+  <link rel="stylesheet" href="/release-image.css?v=1">
+  <script src="/release-image.js?v=1" defer></script>
+</head>
+<body>
+  <header class="release-header"><a href="/" target="_blank" rel="noopener" aria-label="Open Universe Explorer in a new tab">✳ <span>UNIVERSE EXPLORER</span></a><span class="eyebrow">ORIGINAL RELEASE</span></header>
+  <main>
+    <section class="release-heading" aria-labelledby="release-title">
+      <div><h1 id="release-title">Gaia’s sky</h1><p id="release-meta">Checking the original release…</p></div>
+      <details><summary>About this image</summary><div class="release-about"><p id="release-description"></p><p class="image-kind">Original released image · use Explore the Sky for coordinate overlays. This viewer lets you inspect the complete original at its native pixel size.</p><p id="release-credit"></p><a id="release-source" target="_blank" rel="noopener noreferrer" hidden>Publisher’s release & credits ↗</a></div></details>
+    </section>
+    <section id="release-viewer" class="release-viewer" aria-label="Original image viewer">
+      <div class="image-toolbar" role="group" aria-label="Image view controls">
+        <button id="image-fit" disabled title="Fit the whole image (0)">Fit image</button>
+        <button id="image-zoom-out" disabled aria-label="Zoom out" title="Zoom out (−)">−</button>
+        <output id="image-zoom" aria-label="Display zoom">—</output>
+        <button id="image-zoom-in" disabled aria-label="Zoom in" title="Zoom in (+)">+</button>
+        <button id="image-native" disabled title="One original image pixel per CSS pixel (1)">1:1 native pixels</button>
+        <button id="image-fullscreen" aria-label="Enter fullscreen">Fullscreen</button>
+        <a id="image-download" class="button download" hidden>Download original ↗</a>
+      </div>
+      <div class="image-body">
+        <div id="image-viewport" class="image-viewport" tabindex="0" aria-label="Pan and zoom the original image" aria-describedby="image-instructions" aria-busy="true">
+          <div id="image-stage" class="image-stage" hidden><img id="release-original" alt="Original released astronomy image" draggable="false" decoding="async"></div>
+        </div>
+        <div id="image-loading" class="image-overlay" role="status"><span class="spinner" aria-hidden="true"></span><h2>Opening the original</h2><p id="image-loading-detail">The complete image will load here. Zooming reuses these same pixels.</p></div>
+        <div id="image-error" class="image-overlay" role="alert" hidden><h2>The image could not open</h2><p id="image-error-message"></p><button id="image-retry">Retry loading</button></div>
+      </div>
+      <footer class="image-footer"><p id="image-instructions">Drag to pan · Scroll to zoom · Focus the image for arrow keys, + / −, 0 to fit, and 1 for native pixels</p><p id="image-state" role="status">Loading full original…</p></footer>
+    </section>
+  </main>
+</body>
+</html>

@@ -16,6 +16,7 @@ globalThis.WorkspaceUI={
       primary.onclick=()=>showPage(id);group.append(primary,tools);nav.append(group);this.groups.push({id,children,primary,tools});
     }
     this.installVRDesktopGuide();
+    this.installGaiaReleaseLink();
     const lens=document.createElement('section');lens.id='workspace-lenses';lens.setAttribute('aria-label','Current sky survey');
     const sidebar=document.querySelector('.sidebar'),start=sidebar.querySelector('.sidebar-divider'),end=sidebar.querySelector('.sidebar-footer');
     if(start){let node=start;while(node&&node!==end){const next=node.nextSibling;lens.append(node);node=next;}sidebar.insertBefore(lens,end);}
@@ -29,6 +30,13 @@ globalThis.WorkspaceUI={
     const duplicate=document.querySelector('#open-routes');if(duplicate)duplicate.hidden=true;
     document.querySelector('#update-images').onclick=()=>this.updateMenu();
     this.installLayouts();this.pageChanged(state.page);this.surveyChanged();
+  },
+  installGaiaReleaseLink(){
+    const host=document.querySelector('#workspace-tools-explore');if(!host)return;
+    const link=document.querySelector('#open-gaia-release')||document.createElement('a');
+    link.id='open-gaia-release';link.className='nav-item';link.href='/release-image.html?id=gaia-dr4';
+    link.target='_blank';link.rel='noopener noreferrer';link.textContent='Gaia DR4 · full image ↗';
+    host.append(link);
   },
   installVRDesktopGuide(){
     const host=document.querySelector('#workspace-tools-explore');if(!host)return;
@@ -114,7 +122,17 @@ globalThis.WorkspaceUI={
   renderSource(info,host){
     const mjd=value=>value!==null&&value!==''&&Number.isFinite(Number(value))?new Date((Number(value)-40587)*86400000).toISOString().slice(0,10):null;
     const start=mjd(info.observation_start),end=mjd(info.observation_end);
-    host.innerHTML=`<p><strong>${esc(info.name)}</strong></p><dl><dt>Observation dates</dt><dd>${start?esc(start+(end?' to '+end:'')):'Vary by field; dates are not supplied here.'}</dd><dt>Published map release</dt><dd>${esc(info.tile_release||'Not supplied by this map source')}</dd><dt>Metadata last retrieved</dt><dd>${esc(info.last_checked?date(info.last_checked):'Not checked on this PC')}</dd><dt>Access</dt><dd>${info.online?'Online, with local tile cache':'Cached images only'}${info.cached?' · source details saved':''}</dd></dl><a href="${esc(info.source_url)}" target="_blank" rel="noopener noreferrer">Source & credits ↗</a><p>${esc(info.note)}</p>`;
+    const numeric=value=>(typeof value==='number'||typeof value==='string'&&value.trim()!=='')&&Number.isFinite(Number(value))?Number(value):null;
+    const scale=numeric(info.pixel_scale_degrees),order=numeric(info.max_order),width=numeric(info.hips_tile_width);
+    const hasScale=scale!==null&&scale>0&&scale<=180,arcseconds=hasScale?scale*3600:null;
+    const sampling=hasScale?(arcseconds<.001?arcseconds.toExponential(2):arcseconds.toLocaleString(undefined,{maximumSignificantDigits:4}))+' arcsec/pixel':null;
+    const approximate=info.pixel_scale_source==='healpix';
+    const rows=[];
+    if(hasScale)rows.push(`<dt>${approximate?'Approximate native sampling':'Native pixel sampling'}</dt><dd>${esc(sampling)}${approximate?' · estimated from HiPS order and tile width':''}</dd>`);
+    if(Number.isInteger(order)&&order>=0&&order<=29)rows.push(`<dt>Maximum HiPS order</dt><dd>${order}</dd>`);
+    if(Number.isInteger(width)&&width>0&&width<=65536&&(width&(width-1))===0)rows.push(`<dt>Native tile size</dt><dd>${width} × ${width} pixels</dd>`);
+    if(typeof info.hips_tile_format==='string'&&/^(?:jpeg|png|fits|tsv|webp)(?: (?:jpeg|png|fits|tsv|webp))*$/.test(info.hips_tile_format)&&info.hips_tile_format.length<=128)rows.push(`<dt>Available tile formats</dt><dd>${esc(info.hips_tile_format.toUpperCase())}</dd>`);
+    host.innerHTML=`<p><strong>${esc(info.name)}</strong></p><dl><dt>Observation dates</dt><dd>${start?esc(start+(end?' to '+end:'')):'Vary by field; dates are not supplied here.'}</dd><dt>Published map release</dt><dd>${esc(info.tile_release||'Not supplied by this map source')}</dd><dt>Metadata last retrieved</dt><dd>${esc(info.last_checked?date(info.last_checked):'Not checked on this PC')}</dd><dt>Access</dt><dd>${info.local?'Local sky map':info.online?'Online, with local tile cache':'Cached images only'}${info.cached?' · source details saved':''}</dd>${rows.join('')}</dl>${hasScale?'':'<p>Native pixel sampling is not available in the cached source metadata.</p>'}<p>Native HiPS tiles are served without app downsampling; zoom selects the tile level. Pixel sampling is not telescope resolving power.</p><a href="${esc(info.source_url)}" target="_blank" rel="noopener noreferrer">Source & credits ↗</a><p>${esc(info.note)}</p>`;
   },
   async checkSource(){
     const button=document.querySelector('#survey-source-check');await busy(button,'Checking…',async()=>{await jsonPost('/api/workspace/surveys/'+encodeURIComponent(state.survey)+'/check',{});await this.surveyChanged();toast('Current map source checked. Observation dates are unchanged.');});

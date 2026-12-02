@@ -15,11 +15,13 @@ import httpx
 from PIL import Image
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 import atlas_cache as cache
 import coverage_index
 import expeditions
 import tour_surveys
+import release_images
 from integrations import now
 from sky_cutout import view_header
 
@@ -351,6 +353,11 @@ def refresh_tile(survey_id,part,url,ident):
 @router.get('/surveys/{survey_id}/{part:path}')
 def survey_tile(survey_id:str,part:str):
     if survey_id not in SURVEYS or not tile_path(part):raise HTTPException(404,'Unknown survey tile.')
+    if SURVEYS[survey_id].get('local_release'):
+        path=release_images.map_file(SURVEYS[survey_id]['local_release'],part)
+        if part=='properties':
+            return Response(rewrite_survey_properties(survey_id,path.read_bytes()),media_type='text/plain',headers={'Cache-Control':'private, no-cache'})
+        return FileResponse(path,media_type='application/fits' if part.endswith('.fits') else 'image/png',headers={'Cache-Control':'private, max-age=86400','X-Atlas-Cache':'local-original-projection'})
     url=SURVEYS[survey_id]['url']+'/'+part;ident=cache.key('tile:'+url);stale=False
     try:
         # Copy bytes under the eviction lock before any background replacement.

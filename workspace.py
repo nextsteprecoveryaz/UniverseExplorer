@@ -1,5 +1,7 @@
 """Source information and local organization without modifying original records."""
 import json
+import math
+import re
 import sqlite3
 from pathlib import Path
 from typing import Literal
@@ -10,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 import atlas
 import atlas_cache as cache
 import discovery_notebook
+import release_images
+from datetime import datetime, timezone
 
 router=APIRouter(prefix='/api/workspace',tags=['Workspace'])
 PATH=Path(__file__).parent/'data'/'library-organization.sqlite3'
@@ -62,24 +66,52 @@ def organize_note(ident:str,body:Organization):
     return {'favorite':body.favorite,'tags':tags}
 
 
+def survey_resolution(properties):
+    """Read only declared HiPS dimensions; never assume a missing tile width."""
+    def integer(key, minimum, maximum):
+        value=str(properties.get(key,'')).strip()
+        if not re.fullmatch(r'[0-9]{1,10}',value):return None
+        number=int(value)
+        return number if minimum<=number<=maximum else None
+
+    order=integer('hips_order',0,29)
+    width=integer('hips_tile_width',1,65536)
+    if width is not None and width & (width-1):width=None
+    try:declared=float(properties.get('hips_pixel_scale',''))
+    except (TypeError,ValueError,OverflowError):declared=None
+    if declared is not None and (not math.isfinite(declared) or not 0<declared<=180):declared=None
+    formats=' '.join(str(properties.get('hips_tile_format','')).strip().lower().split())
+    if not formats or any(value not in {'jpeg','png','fits','tsv','webp'} for value in formats.split()):formats=None
+    sampling=declared
+    source='hips_pixel_scale' if declared is not None else None
+    if sampling is None and order is not None and width is not None:
+        # Square root of HEALPix cell area: an approximate sampling scale,
+        # not the telescope PSF, resolving power, or original detector scale.
+        sampling=math.degrees(math.sqrt(math.pi/3)/(2**order*width))
+        source='healpix'
+    return {'max_order':order,'hips_tile_width':width,'hips_tile_format':formats,
+            'hips_pixel_scale':declared,'pixel_scale_degrees':sampling,'pixel_scale_source':source}
+
+
 def survey_info(ident):
     survey=atlas.SURVEYS.get(ident)
     if not survey:raise HTTPException(404,'Unknown sky survey.')
     url=survey['url']+'/properties';properties={};item=cache.get(cache.key('tile:'+url))
-    if item:
+    local_release=survey.get('local_release')
+    metadata_path=release_images.map_file(local_release,'properties') if local_release else item['path'] if item else None
+    if metadata_path:
         try:
-            for line in item['path'].read_text(encoding='utf-8').splitlines():
+            for line in metadata_path.read_text(encoding='utf-8').splitlines():
                 if '=' in line and not line.lstrip().startswith('#'):
                     k,v=line.split('=',1);properties[k.strip()]=v.strip()
         except (OSError,UnicodeError):pass
     return {'id':ident,'name':survey['name'],'source_url':survey.get('source_url',survey['url']),
             'description':survey.get('description',''),'observation_start':properties.get('t_min'),'observation_end':properties.get('t_max'),
             'tile_release':properties.get('hips_release_date') or properties.get('hips_creation_date'),
-            'last_checked':item['metadata'].get('created_at') if item else None,
-            'cached':bool(item),'online':not atlas.CACHED_ONLY,'max_order':properties.get('hips_order'),
-            'pixel_scale_degrees':properties.get('hips_pixel_scale'),
+            'last_checked':datetime.fromtimestamp(metadata_path.stat().st_mtime,timezone.utc).isoformat() if local_release else item['metadata'].get('created_at') if item else None,
+            'cached':bool(local_release or item),'local':bool(local_release),'online':not atlas.CACHED_ONLY,**survey_resolution(properties),
             'coverage_fraction':properties.get('moc_sky_fraction'),
-            'note':'Checking a map refreshes its source metadata. It does not change observation dates or add a separately published survey.'}
+            'note':'Local PNG tiles projected from ESA’s original Gaia DR4 image. Source sampling is 81 arcseconds per pixel at the equator; the finer tile sampling adds no new detail.' if local_release else 'Checking a map refreshes its source metadata. It does not change observation dates or add a separately published survey.'}
 
 
 @router.get('/surveys/{ident}')
@@ -88,8 +120,9 @@ def survey_status(ident:str):return survey_info(ident)
 
 @router.post('/surveys/{ident}/check')
 def check_survey(ident:str):
-    if atlas.CACHED_ONLY:raise HTTPException(409,'Turn off cached-only mode in Downloads before checking the online source.')
     if ident not in atlas.SURVEYS:raise HTTPException(404,'Unknown sky survey.')
+    if atlas.SURVEYS[ident].get('local_release'):return survey_info(ident)
+    if atlas.CACHED_ONLY:raise HTTPException(409,'Turn off cached-only mode in Downloads before checking the online source.')
     url=atlas.SURVEYS[ident]['url']+'/properties'
     try:atlas.fetch_tile(ident,'properties',url,cache.key('tile:'+url),refresh=True)
     except Exception as exc:raise HTTPException(503,'The map source could not be checked. Your cached images remain available.') from exc
